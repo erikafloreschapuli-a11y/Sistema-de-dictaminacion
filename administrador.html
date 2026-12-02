@@ -28,6 +28,7 @@
     .tabla-requisitos select, .tabla-requisitos input[type="number"] { width: 100%; min-width: 120px; }
     .tabla-requisitos input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--verde-700); }
     .lista-requisitos { margin: 0; padding-left: 18px; font-size: 13px; }
+    .aviso-sin-asignar { display: flex; gap: 8px; align-items: center; margin: 18px 0 0; }
     #estado-recordatorio p { color: var(--texto); }
     .progreso-prueba { height: 10px; border-radius: 999px; background: var(--gris-100); overflow: hidden; margin: 10px 0; }
     .progreso-prueba span { display: block; height: 100%; width: 0; background: var(--verde-600); transition: width 0.2s; }
@@ -82,7 +83,7 @@
     <section id="seccion-reportes" class="seccion">
       <div class="seccion-encabezado">
         <h2 class="seccion-titulo">Reportes generales</h2>
-        <p class="seccion-descripcion">Resumen del avance de los expedientes de nuevo ingreso.</p>
+        <p class="seccion-descripcion">Resumen del avance de los alumnos en el trámite elegido.</p>
       </div>
       <label class="campo filtro-proceso">Trámite
         <select id="filtro-proceso-reportes"></select>
@@ -198,6 +199,24 @@
           </div>
         </form>
       </div>
+      <div class="panel">
+        <h3>Reasignar alumnos</h3>
+        <p class="panel-descripcion">Pasa todos los alumnos de un dictaminador a otro dentro de un trámite (por ejemplo, por una baja o vacaciones). Para un solo alumno, cámbialo desde su expediente en "Ir a dictaminar".</p>
+        <form id="form-reasignar" class="formulario">
+          <label class="campo">Trámite
+            <select id="reasignar-proceso"></select>
+          </label>
+          <label class="campo">Alumnos de
+            <select id="reasignar-desde"></select>
+          </label>
+          <label class="campo">Pasarlos a
+            <select id="reasignar-hacia"></select>
+          </label>
+          <div class="formulario-acciones">
+            <button type="submit" class="boton" id="boton-reasignar">Reasignar</button>
+          </div>
+        </form>
+      </div>
     </section>
 
     <!-- RF-25: habilitar alumnos en un tramite -->
@@ -211,7 +230,8 @@
         <p>
           Columnas obligatorias: <code>matricula</code>, <code>nombre</code>,
           <code>correo_institucional</code>, <code>carrera</code>, <code>generacion</code>.
-          Opcionales: <code>correo_personal</code>, <code>telefono</code>.
+          Opcionales: <code>correo_personal</code>, <code>telefono</code> y <code>dictaminador</code>
+          (correo de un dictaminador o administrador activo; vacío = sin asignar, y al volver a importar se conserva la asignación anterior).
           La carrera y la generación son las del trámite (por ejemplo, la de egreso en titulación).
           El correo institucional debe pertenecer a <code>@alumno.utpuebla.edu.mx</code>.
           Se acepta CSV con coma o punto y coma. Si hay un solo error, no se importa nada.
@@ -424,6 +444,7 @@
       cargado: { reportes: false, dictaminadores: false, configuracion: false, historial: false, procesos: false },
       procesos: [],
       catalogo: [],
+      personal: [],
       reglas: [],
       procesoEditando: '',
       procesoReportes: null,
@@ -505,6 +526,8 @@
 
       document.getElementById('filtro-proceso-reportes').addEventListener('change', cargarReportes);
       document.getElementById('form-proceso').addEventListener('submit', guardarProceso);
+      document.getElementById('form-reasignar').addEventListener('submit', reasignarAlumnos);
+      document.getElementById('reasignar-proceso').addEventListener('change', renderOrigenesReasignacion);
       document.getElementById('boton-nuevo-proceso').addEventListener('click', function () { renderFormularioProceso(null); });
       document.getElementById('cuerpo-procesos').addEventListener('click', manejarAccionProceso);
       document.getElementById('cuerpo-procesos').addEventListener('change', manejarInterruptorProceso);
@@ -579,7 +602,8 @@
             '<div class="tarjetas">' + grupo.tarjetas.map(function (item) {
               return renderTarjetaReporte(item, respuesta.reportes);
             }).join('') + '</div>';
-        }).join('') + renderReportePorCarrera(respuesta.reportes);
+        }).join('') + renderAvisoSinAsignar(respuesta.reportes) + renderReportePorCarrera(respuesta.reportes) +
+          renderCargaDictaminadores(respuesta.reportes);
       } catch (error) {
         estadoPagina.cargado.reportes = false;
         contenedor.innerHTML = '<p class="resultado-error">' + escapeHtml(error.message) + '</p>';
@@ -600,6 +624,34 @@
         '<p class="tarjeta-valor">' + escapeHtml(valor) + porcentaje + '</p>' +
         '<p class="tarjeta-etiqueta">' + item.etiqueta + '</p>' +
         '</article>';
+    }
+
+    function renderAvisoSinAsignar(reportes) {
+      return reportes.alumnosSinAsignar
+        ? '<div class="resultado resultado-error aviso-sin-asignar">' + icono('alerta') + ' ' + reportes.alumnosSinAsignar +
+          ' alumno(s) de este trámite no tienen dictaminador asignado. Asígnalos al habilitarlos (columna dictaminador), ' +
+          'desde su expediente o con "Reasignar alumnos" en Trámites.</div>'
+        : '';
+    }
+
+    /**
+     * Carga de trabajo de cada dictaminador en el tramite elegido.
+     */
+    function renderCargaDictaminadores(reportes) {
+      const filas = reportes.cargaPorDictaminador || [];
+      if (!filas.length) {
+        return '';
+      }
+      return '<h3 class="reporte-grupo">Carga por dictaminador</h3>' +
+        '<div class="tabla-contenedor"><table><thead><tr><th>Dictaminador</th><th>Alumnos</th>' +
+        '<th>Documentos por revisar</th><th>Con observaciones</th><th>Completos</th></tr></thead><tbody>' +
+        filas.map(function (fila) {
+          return '<tr><td><strong>' + escapeHtml(fila.nombre) + '</strong>' +
+            (fila.correo ? '<br><span class="texto-secundario">' + escapeHtml(fila.correo) + '</span>' : '') + '</td>' +
+            '<td>' + fila.alumnos + '</td><td>' + fila.documentosPorRevisar + '</td>' +
+            '<td>' + fila.conObservaciones + '</td><td>' + fila.completos + '</td></tr>';
+        }).join('') +
+        '</tbody></table></div>';
     }
 
     function renderReportePorCarrera(reportes) {
@@ -630,8 +682,10 @@
         estadoPagina.procesos = respuesta.procesos || [];
         estadoPagina.catalogo = respuesta.catalogo || [];
         estadoPagina.reglas = respuesta.reglas || [];
+        estadoPagina.personal = respuesta.personal || [];
         renderTablaProcesos();
         renderSelectorImportacion();
+        renderFormularioReasignacion();
         if (!document.getElementById('cuerpo-requisitos').children.length) {
           renderFormularioProceso(null);
         }
@@ -723,6 +777,66 @@
           vigenciaMeses: Number(fila.querySelector('.requisito-vigencia').value || 0)
         } : null;
       }).filter(Boolean);
+    }
+
+    /* ---------------- Reasignacion masiva de alumnos ---------------- */
+
+    function renderFormularioReasignacion() {
+      const selectProceso = document.getElementById('reasignar-proceso');
+      const elegido = selectProceso.value;
+      selectProceso.innerHTML = estadoPagina.procesos.map(function (proceso) {
+        return '<option value="' + escapeHtml(proceso.id_proceso) + '">' + escapeHtml(proceso.nombre) + '</option>';
+      }).join('') || '<option value="">Primero crea un trámite</option>';
+      if (elegido) {
+        selectProceso.value = elegido;
+      }
+      document.getElementById('reasignar-hacia').innerHTML = estadoPagina.personal.map(function (persona) {
+        return '<option value="' + escapeHtml(persona.correo) + '">' + escapeHtml(persona.nombre) + '</option>';
+      }).join('') || '<option value="">No hay dictaminadores activos</option>';
+      renderOrigenesReasignacion();
+    }
+
+    /**
+     * Solo se ofrece reasignar desde quien tiene alumnos en el tramite elegido.
+     */
+    function renderOrigenesReasignacion() {
+      const idProceso = document.getElementById('reasignar-proceso').value;
+      const proceso = estadoPagina.procesos.find(function (item) { return item.id_proceso === idProceso; });
+      const asignaciones = proceso ? proceso.asignaciones : [];
+      document.getElementById('reasignar-desde').innerHTML = asignaciones.length
+        ? asignaciones.map(function (asignacion) {
+            return '<option value="' + escapeHtml(asignacion.correo) + '">' +
+              escapeHtml(asignacion.nombre + ' (' + asignacion.alumnos + ')') + '</option>';
+          }).join('')
+        : '<option value="">Sin alumnos en este trámite</option>';
+    }
+
+    async function reasignarAlumnos(evento) {
+      evento.preventDefault();
+      const selectDesde = document.getElementById('reasignar-desde');
+      const selectHacia = document.getElementById('reasignar-hacia');
+      const textoDesde = selectDesde.options[selectDesde.selectedIndex] ? selectDesde.options[selectDesde.selectedIndex].text : '';
+      const textoHacia = selectHacia.options[selectHacia.selectedIndex] ? selectHacia.options[selectHacia.selectedIndex].text : '';
+      if (!confirm('Se pasarán los alumnos de ' + textoDesde + ' a ' + textoHacia + '. ¿Continuar?')) {
+        return;
+      }
+      const boton = document.getElementById('boton-reasignar');
+      marcarCargando(boton, true);
+      try {
+        const respuesta = await api('apiReasignarAlumnos', {
+          idProceso: document.getElementById('reasignar-proceso').value,
+          desde: selectDesde.value,
+          hacia: selectHacia.value
+        });
+        mostrarAviso(respuesta.mensaje, 'ok');
+        estadoPagina.cargado.reportes = false;
+        estadoPagina.cargado.historial = false;
+        await cargarProcesos();
+      } catch (error) {
+        mostrarAviso(error.message, 'error');
+      } finally {
+        marcarCargando(boton, false);
+      }
     }
 
     async function guardarProceso(evento) {
@@ -1107,10 +1221,14 @@
         try {
           const respuesta = await api('apiCambiarEstadoDictaminador', { correo: correo, activo: activo });
           estadoPagina.cargado.historial = false;
+          const avisoAlumnos = respuesta.alumnosAsignados
+            ? ' Tenía ' + respuesta.alumnosAsignados + ' alumno(s) asignados: reasígnalos en Trámites.'
+            : '';
           mostrarAviso(
-            (activo ? 'Usuario reactivado.' : 'Usuario dado de baja.') + (respuesta.avisoCarpeta ? ' ' + respuesta.avisoCarpeta : ''),
-            respuesta.avisoCarpeta ? 'error' : 'ok'
+            (activo ? 'Usuario reactivado.' : 'Usuario dado de baja.') + avisoAlumnos + (respuesta.avisoCarpeta ? ' ' + respuesta.avisoCarpeta : ''),
+            respuesta.avisoCarpeta || respuesta.alumnosAsignados ? 'error' : 'ok'
           );
+          estadoPagina.cargado.procesos = false;
           await cargarDictaminadores();
         } catch (error) {
           mostrarAviso(error.message, 'error');
@@ -1185,6 +1303,10 @@
       }
       if (respuesta.omitidos) {
         partes.push(respuesta.omitidos + ' ya estaban habilitados y se omitieron.');
+      }
+      partes.push('Con dictaminador asignado: ' + respuesta.asignados + '; sin asignar: ' + respuesta.sinAsignar + '.');
+      if (respuesta.reasignados) {
+        partes.push('Se cambió el dictaminador de ' + respuesta.reasignados + ' alumno(s) que ya estaban habilitados.');
       }
       return partes.map(escapeHtml).join('<br>');
     }

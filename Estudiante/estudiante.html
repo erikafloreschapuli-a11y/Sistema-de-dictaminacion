@@ -398,7 +398,10 @@
       const reutilizado = documento.origen === ORIGEN_REUTILIZADO
         ? '<p class="documento-reutilizado">' + icono('carpeta') + 'Tomado de tu expediente: ya lo tenías aprobado, no necesitas subirlo otra vez.</p>'
         : '';
-      const avisos = [documento.motivo, documento.puedeCargar ? '' : documento.motivoBloqueo].filter(Boolean).map(function (texto) {
+      // El bloqueo por estatus ya lo dice MENSAJE_ESTATUS; aqui solo se avisa
+      // por que se pide de nuevo o que el periodo esta cerrado.
+      const periodoCerrado = !documento.puedeCargar && estadoPagina.expediente && !estadoPagina.expediente.abierto;
+      const avisos = [documento.motivo, periodoCerrado ? documento.motivoBloqueo : ''].filter(Boolean).map(function (texto) {
         return '<p class="documento-aviso">' + escapeHtml(texto) + '</p>';
       }).join('');
       if (documento.fecha_emision) {

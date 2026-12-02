@@ -19,6 +19,8 @@ function apiObtenerReportesGenerales(datos) {
       ? construirExpedientesDeProceso(proceso, leerRequisitos(proceso.id_proceso)).map(function (fila) { return fila.expediente; })
       : [];
     const reportes = construirReportesGenerales(expedientes);
+    reportes.cargaPorDictaminador = construirCargaPorDictaminador(expedientes, leerNombresPersonal());
+    reportes.alumnosSinAsignar = expedientes.filter(function (expediente) { return !expediente.dictaminador_asignado; }).length;
     // Se muestra para que el Administrador anticipe dias de mucho dictamen (RNF-10).
     reportes.cuotaCorreosRestante = obtenerCuotaCorreosRestante();
     return Object.assign({ ok: true, reportes: reportes }, construirOpcionesProceso(procesos, proceso));

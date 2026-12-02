@@ -13,12 +13,14 @@
 
 /**
  * Devuelve los expedientes de un tramite visibles para el dictaminador.
- * Filtros: idProceso (sin valor = el primero encendido), texto (matricula
- * o nombre), carrera y estatus del expediente.
+ * Filtros: idProceso (sin valor = el primero encendido), asignacion
+ * (todos, mios o sin-asignar), texto (matricula o nombre), carrera y estatus.
+ * Se ven todos los alumnos del tramite: primero los asignados al usuario,
+ * luego los sin asignar y al final los de otros dictaminadores.
  */
 function apiObtenerExpedientesDictaminador(datos) {
   return protegerApi(function () {
-    asegurarRol([ROLES.DICTAMINADOR]);
+    const usuario = asegurarRol([ROLES.DICTAMINADOR]);
     const filtros = datos || {};
     const procesos = leerProcesos();
     const proceso = resolverProcesoElegido(filtros.idProceso, procesos);
@@ -26,31 +28,42 @@ function apiObtenerExpedientesDictaminador(datos) {
     if (!proceso) {
       return Object.assign({ ok: true, total: 0, expedientes: [], carreras: [] }, opciones);
     }
+    const nombres = leerNombresPersonal();
     const filas = construirExpedientesDeProceso(proceso, leerRequisitos(proceso.id_proceso));
-    const expedientes = filas.map(function (fila) { return fila.expediente; });
-    const filtrados = expedientes.filter(function (expediente) {
-      return coincideFiltrosExpediente(expediente, filtros);
-    });
+    const expedientes = filas.map(function (fila) { return agregarDatosAsignacion(fila.expediente, nombres); });
+    const asignacion = String(filtros.asignacion || FILTROS_ASIGNACION.TODOS).trim();
+    const filtrados = ordenarPorAsignacion(expedientes.filter(function (expediente) {
+      return coincideFiltrosExpediente(expediente, filtros) && coincideFiltroAsignacion(expediente, asignacion, usuario.correo);
+    }), usuario.correo);
     return Object.assign({
       ok: true,
       total: filtrados.length,
       expedientes: filtrados,
-      carreras: obtenerCarrerasRegistradas(expedientes)
+      carreras: obtenerCarrerasRegistradas(expedientes),
+      misAlumnos: expedientes.filter(function (expediente) { return expediente.dictaminador_asignado === usuario.correo; }).length,
+      sinAsignar: expedientes.filter(function (expediente) { return !expediente.dictaminador_asignado; }).length
     }, opciones);
   });
 }
 
 /**
- * Devuelve el expediente de un alumno en un tramite (RF-17).
+ * Devuelve el expediente de un alumno en un tramite (RF-17). Al
+ * Administrador tambien le manda el personal para cambiar la asignacion.
  */
 function apiObtenerExpedienteDictaminador(datos) {
   return protegerApi(function () {
-    asegurarRol([ROLES.DICTAMINADOR]);
+    const usuario = asegurarRol([ROLES.DICTAMINADOR]);
     const estudiante = obtenerEstudianteObligatorio(datos && datos.matricula);
     const contexto = obtenerContextoProceso(estudiante.matricula, datos && datos.idProceso, false);
     const expediente = construirExpedienteProceso(contexto.proceso, contexto.requisitos, estudiante, contexto.inscripcion,
       leerDocumentosDeEstudiante(estudiante.matricula));
-    return { ok: true, expediente: expediente };
+    const puedeAsignar = usuario.rol === ROLES.ADMINISTRADOR;
+    return {
+      ok: true,
+      expediente: agregarDatosAsignacion(expediente, leerNombresPersonal()),
+      puedeAsignar: puedeAsignar,
+      personal: puedeAsignar ? leerPersonalAsignable() : []
+    };
   });
 }
 
@@ -147,7 +160,7 @@ function apiDictaminarDocumento(datos) {
       ok: true,
       mensaje: construirMensajeDictamen(estatusNuevo, expedienteCompleto, notificacion),
       notificado: Boolean(notificacion && notificacion.enviado),
-      expediente: resultado.expediente
+      expediente: agregarDatosAsignacion(resultado.expediente, leerNombresPersonal())
     };
   });
 }
@@ -207,7 +220,7 @@ function apiSolicitarActualizacionDocumento(datos) {
       ok: true,
       mensaje: construirMensajeDictamen(ESTATUS_DOCUMENTO.OBSERVADO, false, notificacion),
       notificado: notificacion.enviado,
-      expediente: resultado.expediente
+      expediente: agregarDatosAsignacion(resultado.expediente, leerNombresPersonal())
     };
   });
 }

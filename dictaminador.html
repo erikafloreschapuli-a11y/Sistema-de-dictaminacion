@@ -54,6 +54,13 @@
             <label class="campo">Trámite
               <select id="filtro-proceso"></select>
             </label>
+            <label class="campo">Asignación
+              <select id="filtro-asignacion">
+                <option value="todos" selected>Todos (los míos primero)</option>
+                <option value="mios">Solo mis alumnos</option>
+                <option value="sin-asignar">Sin asignar</option>
+              </select>
+            </label>
             <div class="fila-filtros">
               <label class="campo">Carrera
                 <select id="filtro-carrera">
@@ -110,6 +117,9 @@
       expedientes: [],
       carreras: [],
       idProceso: '',
+      resumenAsignacion: { mios: 0, sinAsignar: 0 },
+      puedeAsignar: false,
+      personal: [],
       expedienteActual: null,
       matriculaActual: '',
       documentoSeleccionado: '',
@@ -144,6 +154,7 @@
         renderDetalle();
         cargarExpedientes();
       });
+      document.getElementById('filtro-asignacion').addEventListener('change', function () { cargarExpedientes(); });
       document.getElementById('filtro-carrera').addEventListener('change', function () { cargarExpedientes(); });
       document.getElementById('filtro-estatus').addEventListener('change', function () { cargarExpedientes(); });
       document.getElementById('boton-limpiar-filtros').addEventListener('click', limpiarFiltros);
@@ -227,6 +238,7 @@
     function obtenerFiltros() {
       return {
         idProceso: leerFiltroProceso(document.getElementById('filtro-proceso')),
+        asignacion: document.getElementById('filtro-asignacion').value,
         texto: document.getElementById('filtro-texto').value,
         carrera: document.getElementById('filtro-carrera').value,
         estatus: document.getElementById('filtro-estatus').value
@@ -237,6 +249,7 @@
       document.getElementById('filtro-texto').value = '';
       document.getElementById('filtro-carrera').value = '';
       document.getElementById('filtro-estatus').value = 'En Revision';
+      document.getElementById('filtro-asignacion').value = 'todos';
       cargarExpedientes();
     }
 
@@ -254,6 +267,7 @@
         estadoPagina.expedientes = respuesta.expedientes || [];
         estadoPagina.carreras = respuesta.carreras || [];
         estadoPagina.idProceso = respuesta.idProceso || '';
+        estadoPagina.resumenAsignacion = { mios: respuesta.misAlumnos || 0, sinAsignar: respuesta.sinAsignar || 0 };
         renderOpcionesProceso(document.getElementById('filtro-proceso'), respuesta);
         renderCarreras();
         renderLista();
@@ -279,8 +293,9 @@
     function renderLista() {
       const lista = document.getElementById('cuerpo-expedientes');
       const expedientes = estadoPagina.expedientes || [];
-      document.getElementById('total-expedientes').textContent = expedientes.length
-        ? expedientes.length + ' expediente(s) encontrados'
+      const resumen = estadoPagina.resumenAsignacion;
+      document.getElementById('total-expedientes').textContent = estadoPagina.idProceso
+        ? expedientes.length + ' expediente(s) · ' + resumen.mios + ' asignados a ti · ' + resumen.sinAsignar + ' sin asignar'
         : '';
       if (!expedientes.length) {
         lista.innerHTML = '<p class="vacio">No hay expedientes con los filtros seleccionados.</p>';
@@ -300,11 +315,34 @@
           '<span>' +
             '<span class="expediente-nombre">' + escapeHtml(expediente.nombre || 'Sin nombre') + '</span>' +
             '<span class="expediente-meta">' + escapeHtml(expediente.matricula) + ' · ' + escapeHtml(expediente.carrera || 'Sin carrera') + '</span>' +
+            crearEtiquetaAsignacion(expediente) +
           '</span>' +
           '<span class="expediente-lado">' + crearEtiquetaEstatus(expediente.estatus) +
             '<span class="puntos">' + puntos + '</span></span>' +
           '</button>';
       }).join('');
+    }
+
+    function obtenerCorreoActual() {
+      return String(document.body.dataset.correo || '').toLowerCase();
+    }
+
+    /**
+     * "Asignado a ti", "Sin asignar" o "Asignado a <nombre>".
+     */
+    function describirAsignacion(expediente) {
+      if (!expediente.dictaminador_asignado) {
+        return { clase: 'asignacion-sin', texto: 'Sin asignar' };
+      }
+      if (expediente.dictaminador_asignado === obtenerCorreoActual()) {
+        return { clase: 'asignacion-propia', texto: 'Asignado a ti' };
+      }
+      return { clase: 'asignacion-otra', texto: 'Asignado a ' + expediente.nombre_dictaminador_asignado };
+    }
+
+    function crearEtiquetaAsignacion(expediente) {
+      const asignacion = describirAsignacion(expediente);
+      return '<span class="expediente-asignacion ' + asignacion.clase + '">' + escapeHtml(asignacion.texto) + '</span>';
     }
 
     function manejarLista(evento) {
@@ -332,6 +370,8 @@
       try {
         const respuesta = await api('apiObtenerExpedienteDictaminador', { matricula: matricula, idProceso: estadoPagina.idProceso });
         estadoPagina.expedienteActual = respuesta.expediente;
+        estadoPagina.puedeAsignar = Boolean(respuesta.puedeAsignar);
+        estadoPagina.personal = respuesta.personal || [];
         const documentos = respuesta.expediente.documentos || [];
         const seleccionado = documentos.find(function (documento) {
           return documento.puedeDictaminar;
@@ -374,6 +414,7 @@
           '</div>' +
           crearEtiquetaEstatus(expediente.estatus) +
         '</div>' +
+        renderAsignacionDetalle(expediente) +
         '<div class="dictamen-tabs">' + tabs + '</div>' +
         (estadoPagina.vistaDetalle === 'historial'
           ? '<div id="contenedor-historial-estudiante" class="historial-estudiante"></div>'
@@ -399,6 +440,55 @@
           ? 'Se pidió al estudiante actualizar este documento.'
           : 'El estudiante aún no ha cargado este documento.';
         visor.innerHTML = '<div class="visor"><div class="visor-mensaje">' + mensaje + '</div></div>';
+      }
+    }
+
+    /**
+     * Quien tiene asignado al alumno. Si es otro dictaminador se avisa (se
+     * puede dictaminar para cubrirlo); el Administrador puede cambiarlo.
+     */
+    function renderAsignacionDetalle(expediente) {
+      const asignacion = describirAsignacion(expediente);
+      let contenido = '<div class="asignacion-detalle">' +
+        '<span class="expediente-asignacion ' + asignacion.clase + '">' + escapeHtml(asignacion.texto) + '</span>';
+      if (asignacion.clase === 'asignacion-otra') {
+        contenido += '<span class="texto-secundario">Puedes revisarlo para cubrir; quedará registrado a tu nombre.</span>';
+      }
+      if (estadoPagina.puedeAsignar) {
+        const opciones = ['<option value="">Sin asignar</option>'].concat(estadoPagina.personal.map(function (persona) {
+          return '<option value="' + escapeHtml(persona.correo) + '"' +
+            (persona.correo === expediente.dictaminador_asignado ? ' selected' : '') + '>' + escapeHtml(persona.nombre) + '</option>';
+        }));
+        contenido += '<label class="asignacion-cambio">Cambiar a ' +
+          '<select id="campo-asignacion">' + opciones.join('') + '</select></label>' +
+          '<button type="button" class="boton boton-mini boton-secundario" data-accion="cambiar-asignacion">Guardar</button>';
+      }
+      return contenido + '</div>';
+    }
+
+    async function cambiarAsignacion(boton) {
+      const expediente = estadoPagina.expedienteActual;
+      const campo = document.getElementById('campo-asignacion');
+      if (!expediente || !campo) {
+        return;
+      }
+      marcarCargando(boton, true);
+      try {
+        const respuesta = await api('apiAsignarDictaminador', {
+          matricula: expediente.matricula,
+          idProceso: expediente.id_proceso,
+          correoDictaminador: campo.value
+        });
+        expediente.dictaminador_asignado = respuesta.dictaminador_asignado;
+        expediente.nombre_dictaminador_asignado = respuesta.nombre_dictaminador_asignado;
+        delete estadoPagina.historialPorMatricula[expediente.matricula];
+        renderDetalle();
+        mostrarAviso(respuesta.mensaje, 'ok');
+        await cargarExpedientes(false);
+      } catch (error) {
+        mostrarAviso(error.message, 'error');
+      } finally {
+        marcarCargando(boton, false);
       }
     }
 
@@ -486,6 +576,8 @@
         procesarDictamen(boton);
       } else if (boton.dataset.accion === 'solicitar-actualizacion') {
         solicitarActualizacion(boton);
+      } else if (boton.dataset.accion === 'cambiar-asignacion') {
+        cambiarAsignacion(boton);
       }
     }
 

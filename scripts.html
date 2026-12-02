@@ -285,7 +285,7 @@ function crearEtiquetaEstatus(estatus) {
 /* ---------------- Linea de tiempo del historial ---------------- */
 
 // Registros administrativos del historial; cualquier otro tipo es un documento.
-const TIPOS_HISTORIAL_ADMINISTRATIVOS = ['CORREO', 'DATOS', 'IMPORTACION', 'CONFIGURACION', 'USUARIO', 'PROCESO'];
+const TIPOS_HISTORIAL_ADMINISTRATIVOS = ['CORREO', 'DATOS', 'IMPORTACION', 'CONFIGURACION', 'USUARIO', 'PROCESO', 'ASIGNACION'];
 
 function esEventoDeDocumento(registro) {
   return TIPOS_HISTORIAL_ADMINISTRATIVOS.indexOf(registro.tipo_documento) === -1;

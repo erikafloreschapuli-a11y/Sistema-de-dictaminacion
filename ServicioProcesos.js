@@ -143,6 +143,7 @@ function convertirInscripcion(fila) {
     carrera: String(fila.carrera || '').trim(),
     generacion: String(fila.generacion || '').trim(),
     estatus: String(fila.estatus || '').trim(),
+    dictaminador: normalizarCorreo(fila.dictaminador),
     _fila: fila._fila
   };
 }
@@ -357,6 +358,7 @@ function construirExpedienteProceso(proceso, requisitos, estudiante, inscripcion
     correo_institucional: String(estudiante.correo_institucional || ''),
     carrera: (inscripcion && inscripcion.carrera) || String(estudiante.carrera || ''),
     generacion: (inscripcion && inscripcion.generacion) || String(estudiante.generacion || ''),
+    dictaminador_asignado: (inscripcion && inscripcion.dictaminador) || '',
     estatus: calcularEstatusExpediente(conteos, documentos.length),
     conteos: conteos,
     totalDocumentos: documentos.length,
@@ -482,10 +484,15 @@ function apiObtenerProcesos() {
     asegurarRol([ROLES.ADMINISTRADOR]);
     const requisitos = leerRequisitosPorProceso();
     const alumnosPorProceso = {};
+    const asignacionesPorProceso = {};
     leerHoja(HOJAS.ALUMNOS_PROCESO).forEach(function (fila) {
       const id = String(fila.id_proceso || '').trim();
+      const dictaminador = normalizarCorreo(fila.dictaminador);
       alumnosPorProceso[id] = (alumnosPorProceso[id] || 0) + 1;
+      asignacionesPorProceso[id] = asignacionesPorProceso[id] || {};
+      asignacionesPorProceso[id][dictaminador] = (asignacionesPorProceso[id][dictaminador] || 0) + 1;
     });
+    const nombres = leerNombresPersonal();
     return {
       ok: true,
       procesos: leerProcesos().map(function (proceso) {
@@ -497,10 +504,18 @@ function apiObtenerProcesos() {
           fecha_apertura: formatearFechaSolo(proceso.fecha_apertura),
           fecha_cierre: formatearFechaSolo(proceso.fecha_cierre),
           alumnos: alumnosPorProceso[proceso.id_proceso] || 0,
+          asignaciones: Object.keys(asignacionesPorProceso[proceso.id_proceso] || {}).map(function (correo) {
+            return {
+              correo: correo,
+              nombre: correo ? (nombres[correo] || correo) : 'Sin asignar',
+              alumnos: asignacionesPorProceso[proceso.id_proceso][correo]
+            };
+          }),
           requisitos: requisitos[proceso.id_proceso] || []
         };
       }),
       catalogo: CATALOGO_DOCUMENTOS,
+      personal: leerPersonalAsignable(),
       reglas: Object.keys(REGLAS_REUTILIZACION).map(function (clave) {
         return { regla: clave, etiqueta: ETIQUETAS_REGLAS_REUTILIZACION[clave] };
       })

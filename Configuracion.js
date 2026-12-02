@@ -34,8 +34,9 @@ const COLUMNAS_HOJAS = {
   PROCESOS: ['id_proceso', 'nombre', 'activo', 'fecha_apertura', 'fecha_cierre', 'fecha_alta'],
   // Documentos que pide cada proceso y si se pueden reutilizar.
   REQUISITOS_PROCESO: ['id_proceso', 'tipo_documento', 'regla', 'vigencia_meses', 'orden'],
-  // Alumnos habilitados en cada proceso, con su carrera y generacion de ese tramite.
-  ALUMNOS_PROCESO: ['id_proceso', 'matricula', 'carrera', 'generacion', 'estatus', 'fecha_alta']
+  // Alumnos habilitados en cada proceso, con su carrera y generacion de ese
+  // tramite y el correo del dictaminador asignado (vacio = sin asignar).
+  ALUMNOS_PROCESO: ['id_proceso', 'matricula', 'carrera', 'generacion', 'estatus', 'fecha_alta', 'dictaminador']
 };
 
 // Roles del sistema (seccion 3).
@@ -214,6 +215,18 @@ const PROPIEDAD_CAMPANIA_RECORDATORIO = 'UTP_DICTAMEN_CAMPANIA_RECORDATORIO';
 const TIPO_HISTORIAL_CORREO = 'CORREO';
 // Cambios a los tramites (alta, edicion, encendido) en el Historial.
 const TIPO_HISTORIAL_PROCESO = 'PROCESO';
+// Asignaciones de alumnos a dictaminadores en el Historial.
+const TIPO_HISTORIAL_ASIGNACION = 'ASIGNACION';
+
+// Filtro de asignacion en el panel del dictaminador. Con TODOS se ven todos
+// los alumnos del tramite, primero los propios, luego los sin asignar y al
+// final los de otros dictaminadores.
+const FILTROS_ASIGNACION = {
+  TODOS: 'todos',
+  MIOS: 'mios',
+  SIN_ASIGNAR: 'sin-asignar'
+};
+const ORDEN_ASIGNACION = { PROPIO: 0, SIN_ASIGNAR: 1, OTRO: 2 };
 const ESTATUS_HISTORIAL_RECORDATORIO = 'Recordatorio enviado';
 
 // Prefijos de los identificadores unicos (seccion 6).
@@ -245,6 +258,8 @@ const PREFIJO_CACHE_SESION = 'sesion_';
 // se pueden actualizar de un alumno que ya existe.
 const COLUMNAS_IMPORTACION_OBLIGATORIAS = ['matricula', 'nombre', 'correo_institucional', 'carrera', 'generacion'];
 const COLUMNAS_ACTUALIZABLES_IMPORTACION = ['nombre', 'correo_institucional', 'correo_personal', 'telefono', 'carrera', 'generacion'];
+// Columna opcional del CSV con el correo del dictaminador asignado.
+const COLUMNA_IMPORTACION_DICTAMINADOR = 'dictaminador';
 
 // Longitud maxima de una generacion (Configuracion y procesos).
 const LONGITUD_MAXIMA_GENERACION = 30;

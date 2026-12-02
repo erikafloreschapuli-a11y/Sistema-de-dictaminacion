@@ -128,6 +128,8 @@ function apiCambiarEstadoDictaminador(datos) {
     });
 
     resultado.avisoCarpeta = actualizarPermisoCarpeta(correo, activo);
+    // Al dar de baja se avisa cuantos alumnos tenia para reasignarlos.
+    resultado.alumnosAsignados = activo ? 0 : contarAlumnosAsignados(correo);
     return resultado;
   });
 }
@@ -169,7 +171,7 @@ function apiImportarEstudiantes(datos) {
       throw crearError('VALIDACION', 'El archivo no contiene registros.');
     }
 
-    const validacion = validarFilasImportacion(parseo.filas, leerHoja(HOJAS.ESTUDIANTES));
+    const validacion = validarFilasImportacion(parseo.filas, leerHoja(HOJAS.ESTUDIANTES), leerPersonalAsignable());
     if (validacion.errores.length) {
       return {
         ok: false,
@@ -196,7 +198,7 @@ function apiImportarEstudiantes(datos) {
  * Revisa cada fila del CSV contra si misma y contra los alumnos existentes.
  * Devuelve { errores, filas } con las filas ya normalizadas.
  */
-function validarFilasImportacion(filasCsv, existentes) {
+function validarFilasImportacion(filasCsv, existentes, personal) {
   const porMatricula = {};
   const matriculaPorCorreo = {};
   existentes.forEach(function (estudiante) {
@@ -218,10 +220,16 @@ function validarFilasImportacion(filasCsv, existentes) {
       correo_personal: normalizarCorreo(fila.correo_personal),
       telefono: String(fila.telefono || '').trim(),
       carrera: String(fila.carrera || '').trim(),
-      generacion: String(fila.generacion || '').trim()
+      generacion: String(fila.generacion || '').trim(),
+      dictaminador: ''
     };
     const clave = registro.matricula.toLowerCase();
     const agregarError = function (mensaje) { errores.push({ fila: numeroFila, mensaje: mensaje }); };
+    try {
+      registro.dictaminador = validarDictaminadorAsignable(fila[COLUMNA_IMPORTACION_DICTAMINADOR], personal);
+    } catch (error) {
+      agregarError('dictaminador: ' + error.message);
+    }
 
     if (!registro.matricula) {
       agregarError('matricula vacia');
@@ -271,7 +279,7 @@ function validarFilasImportacion(filasCsv, existentes) {
 function guardarImportacion(proceso, filas, actualizarExistentes, usuario) {
   const yaHabilitados = {};
   leerInscripcionesDeProceso(proceso.id_proceso).forEach(function (inscripcion) {
-    yaHabilitados[inscripcion.matricula.toLowerCase()] = true;
+    yaHabilitados[inscripcion.matricula.toLowerCase()] = inscripcion;
   });
   const existentesAhora = {};
   leerHoja(HOJAS.ESTUDIANTES).forEach(function (estudiante) {
@@ -283,10 +291,18 @@ function guardarImportacion(proceso, filas, actualizarExistentes, usuario) {
   let actualizados = 0;
   let conDiferencias = 0;
   let omitidos = 0;
+  let reasignados = 0;
   filas.forEach(function (fila) {
     const clave = fila.matricula.toLowerCase();
-    if (yaHabilitados[clave]) {
+    const inscripcion = yaHabilitados[clave];
+    if (inscripcion) {
       omitidos++;
+      // Volver a importar actualiza la asignacion solo si la columna trae un correo.
+      if (inscripcion._fila && fila.dictaminador && fila.dictaminador !== inscripcion.dictaminador) {
+        actualizarRegistro(HOJAS.ALUMNOS_PROCESO, inscripcion._fila, { dictaminador: fila.dictaminador });
+        inscripcion.dictaminador = fila.dictaminador;
+        reasignados++;
+      }
       return;
     }
     const existente = existentesAhora[clave];
@@ -312,16 +328,18 @@ function guardarImportacion(proceso, filas, actualizarExistentes, usuario) {
         }
       }
     }
-    yaHabilitados[clave] = true;
+    yaHabilitados[clave] = { dictaminador: fila.dictaminador };
     habilitados.push({
       id_proceso: proceso.id_proceso,
       matricula: fila.matricula,
       carrera: fila.carrera,
       generacion: fila.generacion,
       estatus: ESTATUS_EXPEDIENTE.PENDIENTE,
-      fecha_alta: new Date()
+      fecha_alta: new Date(),
+      dictaminador: fila.dictaminador
     });
   });
+  const asignados = habilitados.filter(function (fila) { return fila.dictaminador; }).length;
 
   insertarRegistros(HOJAS.ESTUDIANTES, nuevos);
   insertarRegistros(HOJAS.ALUMNOS_PROCESO, habilitados);
@@ -331,7 +349,8 @@ function guardarImportacion(proceso, filas, actualizarExistentes, usuario) {
     estatus_anterior: '-',
     estatus_nuevo: habilitados.length + ' habilitados',
     observacion: 'Importacion al tramite ' + proceso.nombre + ': ' + nuevos.length + ' alumnos nuevos, ' +
-      (habilitados.length - nuevos.length) + ' existentes, ' + actualizados + ' actualizados, ' + omitidos + ' ya habilitados'
+      (habilitados.length - nuevos.length) + ' existentes, ' + actualizados + ' actualizados, ' + omitidos + ' ya habilitados, ' +
+      asignados + ' con dictaminador, ' + reasignados + ' reasignados'
   });
   return {
     ok: true,
@@ -341,6 +360,9 @@ function guardarImportacion(proceso, filas, actualizarExistentes, usuario) {
     actualizados: actualizados,
     conDiferencias: conDiferencias,
     omitidos: omitidos,
+    asignados: asignados,
+    sinAsignar: habilitados.length - asignados,
+    reasignados: reasignados,
     errores: []
   };
 }
