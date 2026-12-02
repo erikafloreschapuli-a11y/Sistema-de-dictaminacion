@@ -274,6 +274,75 @@ function validarFechaEmision(requisito, valor) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Datos adicionales que captura el alumno (catalogo: campos)          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Valida los datos adicionales de un documento contra los campos del
+ * catalogo (RNF-06) y los devuelve como JSON para la hoja. Sin campos
+ * definidos devuelve cadena vacia.
+ */
+function validarDatosAdicionales(catalogo, recibidos) {
+  const campos = (catalogo && catalogo.campos) || [];
+  if (!campos.length) {
+    return '';
+  }
+  const datos = recibidos && typeof recibidos === 'object' ? recibidos : {};
+  const resultado = {};
+  campos.forEach(function (campo) {
+    const bruto = datos[campo.clave];
+    const valor = String(bruto === undefined || bruto === null ? '' : bruto).trim();
+    if (!valor) {
+      throw crearError('VALIDACION', 'Completa el dato: ' + campo.etiqueta);
+    }
+    if (campo.tipo === TIPOS_CAMPO_ADICIONAL.OPCION) {
+      const valida = campo.opciones.some(function (opcion) { return opcion.valor === valor; });
+      if (!valida) {
+        throw crearError('VALIDACION', 'Elige una opción válida en: ' + campo.etiqueta);
+      }
+    } else if (campo.tipo === TIPOS_CAMPO_ADICIONAL.MES) {
+      validarMesCapturado(valor, campo.etiqueta);
+    }
+    resultado[campo.clave] = valor;
+  });
+  campos.forEach(function (campo) {
+    // aaaa-mm se compara bien como texto.
+    if (campo.posteriorA && resultado[campo.clave] < resultado[campo.posteriorA]) {
+      const anterior = campos.find(function (otro) { return otro.clave === campo.posteriorA; });
+      throw crearError('VALIDACION', campo.etiqueta + ' no puede ser anterior a: ' + (anterior ? anterior.etiqueta : campo.posteriorA) + '.');
+    }
+  });
+  return JSON.stringify(resultado);
+}
+
+function validarMesCapturado(valor, etiqueta) {
+  const partes = valor.match(PATRON_MES);
+  if (!partes) {
+    throw crearError('VALIDACION', etiqueta + ': usa el formato año-mes, por ejemplo 2023-07.');
+  }
+  const mesActual = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM');
+  if (Number(partes[1]) < ANIO_MINIMO_ESTUDIOS || valor > mesActual) {
+    throw crearError('VALIDACION', etiqueta + ': la fecha no es válida.');
+  }
+}
+
+/**
+ * Datos adicionales guardados en la hoja como objeto; {} si no hay o no se leen.
+ */
+function leerDatosAdicionales(valor) {
+  const texto = String(valor === undefined || valor === null ? '' : valor).trim();
+  if (!texto) {
+    return {};
+  }
+  try {
+    const datos = JSON.parse(texto);
+    return datos && typeof datos === 'object' ? datos : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Expediente de un alumno en un proceso                               */
 /* ------------------------------------------------------------------ */
 
@@ -302,6 +371,12 @@ function convertirDocumentoProceso(resuelto, requisito, abierto) {
     fecha_emision: tieneRegistro ? formatearFechaSolo(fila.fecha_emision) : '',
     dictaminador: tieneRegistro ? String(fila.dictaminador || '') : '',
     formatos: catalogo ? catalogo.formatos.slice() : ['PDF'],
+    datos_adicionales: tieneRegistro ? leerDatosAdicionales(fila.datos_adicionales) : {},
+    // Del catalogo: lo que el panel necesita para capturar, revisar y verificar.
+    campos: (catalogo && catalogo.campos) || [],
+    revision: (catalogo && catalogo.revision) || null,
+    verificacion: (catalogo && catalogo.verificacion) || [],
+    observacionesRapidas: (catalogo && catalogo.observacionesRapidas) || [],
     requiereFechaEmision: requisito.vigencia_meses > 0,
     vigenciaMeses: requisito.vigencia_meses,
     puedeDictaminar: origen === ORIGEN_DOCUMENTO.PROPIO && estatus === ESTATUS_DOCUMENTO.EN_REVISION,

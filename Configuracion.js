@@ -27,7 +27,9 @@ const COLUMNAS_HOJAS = {
   ESTUDIANTES: ['matricula', 'nombre', 'correo_institucional', 'correo_personal', 'telefono', 'carrera', 'generacion', 'estatus_general'],
   // Expediente unico del alumno: cada fila es un archivo y recuerda en que
   // proceso se subio. Un proceso posterior puede reutilizarlo (ServicioProcesos.js).
-  DOCUMENTOS: ['id_documento', 'matricula', 'tipo_documento', 'url_archivo', 'estatus', 'observaciones', 'fecha_carga', 'fecha_dictamen', 'dictaminador', 'id_proceso', 'fecha_emision'],
+  // datos_adicionales: JSON con los campos que el alumno captura para ese
+  // documento (por ejemplo, legalizacion y periodo de estudios del certificado).
+  DOCUMENTOS: ['id_documento', 'matricula', 'tipo_documento', 'url_archivo', 'estatus', 'observaciones', 'fecha_carga', 'fecha_dictamen', 'dictaminador', 'id_proceso', 'fecha_emision', 'datos_adicionales'],
   HISTORIAL: ['id_registro', 'fecha_hora', 'usuario', 'matricula', 'tipo_documento', 'estatus_anterior', 'estatus_nuevo', 'observacion'],
   CONFIGURACION: ['clave', 'valor'],
   // Tramites que el Administrador enciende o apaga (nuevo ingreso, titulacion...).
@@ -72,17 +74,71 @@ const DOMINIO_ESTUDIANTE = '@alumno.utpuebla.edu.mx';
 // Catalogo de documentos que un proceso puede pedir, con los formatos que
 // acepta cada uno. Los documentos escaneados van en PDF; la fotografia de
 // titulacion en JPG o PNG. Los nombres son los que ve el alumno.
-const CATALOGO_DOCUMENTOS = [
-  { tipo: 'CURP', formatos: ['PDF'] },
-  { tipo: 'Acta de nacimiento', formatos: ['PDF'] },
-  { tipo: 'Certificado', formatos: ['PDF'] },
-  { tipo: 'Fotografía digital', formatos: ['JPG', 'PNG'] },
-  { tipo: 'Identificación oficial', formatos: ['PDF'] },
-  { tipo: 'Comprobante de domicilio', formatos: ['PDF'] },
-  { tipo: 'Título de TSU', formatos: ['PDF'] },
-  { tipo: 'Pago de trámite de titulación', formatos: ['PDF'] },
-  { tipo: 'Pago de expedición de título', formatos: ['PDF'] }
+//
+// Por documento tambien se define (todo opcional):
+//   revision: lo que el navegador revisa antes de subir un PDF escaneado
+//     (color obligatorio, ambos lados y resolucion minima en ppp). Es una
+//     ayuda para el alumno; la decision final es del dictaminador.
+//   campos: datos que el alumno captura junto con el archivo.
+//   verificacion: lista que ve el dictaminador al revisarlo.
+//   observacionesRapidas: textos que el dictaminador agrega con un clic.
+// Las guias de titulacion piden acta y certificado escaneados a color, por
+// ambos lados y entre 200 y 300 ppp.
+const REVISION_ESCANEO = { color: true, ambosLados: true, pppMinimo: 200 };
+const OBSERVACIONES_ESCANEO = [
+  'El documento no es legible; vuelve a escanearlo.',
+  'El documento no está a color; escanéalo a color a partir del original.',
+  'Falta el reverso; escanea el documento por ambos lados.',
+  'Parece escaneado con celular; usa escáner o impresora multifuncional.'
 ];
+const CATALOGO_DOCUMENTOS = [
+  {
+    tipo: 'CURP', formatos: ['PDF'],
+    verificacion: ['Legible', 'Fecha de emisión vigente', 'Los datos coinciden con el acta'],
+    observacionesRapidas: ['Descarga tu CURP actualizada desde gob.mx/curp.', 'La CURP no coincide con la del acta de nacimiento.']
+  },
+  {
+    tipo: 'Acta de nacimiento', formatos: ['PDF'], revision: REVISION_ESCANEO,
+    verificacion: ['A color', 'Ambos lados', 'Legible', 'La CURP coincide'],
+    observacionesRapidas: OBSERVACIONES_ESCANEO
+  },
+  {
+    tipo: 'Certificado', formatos: ['PDF'], revision: REVISION_ESCANEO,
+    campos: [
+      {
+        clave: 'legalizado', etiqueta: '¿Tu certificado está legalizado?', etiquetaCorta: 'Legalizado', tipo: 'opcion',
+        opciones: [
+          { valor: 'si', etiqueta: 'Sí, está legalizado (la legalización va en el mismo archivo)', resumen: 'Sí' },
+          { valor: 'no_requiere', etiqueta: 'No requiere legalización (CETIS, CBTIS, CONALEP, CECYTE, IPN, UNAM, Acuerdo 286...)', resumen: 'No requiere' },
+          { valor: 'no', etiqueta: 'No, todavía no lo legalizo', resumen: 'No', aviso: 'Si tu certificado requiere legalización y no la incluyes, será observado.' }
+        ]
+      },
+      { clave: 'inicio_estudios', etiqueta: 'Inicio del periodo de estudios', etiquetaCorta: 'Inicio de estudios', tipo: 'mes' },
+      { clave: 'fin_estudios', etiqueta: 'Fin del periodo de estudios', etiquetaCorta: 'Fin de estudios', tipo: 'mes', posteriorA: 'inicio_estudios' }
+    ],
+    verificacion: ['A color', 'Ambos lados', 'Legible', 'La legalización coincide con lo capturado', 'El periodo de estudios coincide', 'La CURP coincide'],
+    observacionesRapidas: OBSERVACIONES_ESCANEO.concat([
+      'Falta la legalización del certificado; anéxala en el mismo archivo.',
+      'El periodo de estudios que capturaste no coincide con el certificado.'
+    ])
+  },
+  {
+    tipo: 'Fotografía digital', formatos: ['JPG', 'PNG'],
+    verificacion: ['Fondo blanco', 'Vestimenta formal', 'Rostro, frente y orejas descubiertos', 'Sin accesorios', '708 x 1062 pixeles'],
+    observacionesRapidas: ['La fotografía debe tener fondo blanco.', 'Usa vestimenta formal (saco oscuro y camisa o blusa blanca).',
+      'Retira accesorios que cubran el rostro (lentes, gorra, piercing).', 'La imagen debe medir 708 x 1062 pixeles (6 x 9 cm).']
+  },
+  { tipo: 'Identificación oficial', formatos: ['PDF'], verificacion: ['Vigente', 'Legible', 'Ambos lados'], observacionesRapidas: OBSERVACIONES_ESCANEO },
+  { tipo: 'Comprobante de domicilio', formatos: ['PDF'], verificacion: ['Máximo 3 meses de emisión', 'Legible'], observacionesRapidas: ['El comprobante tiene más de 3 meses de emisión.'] },
+  { tipo: 'Título de TSU', formatos: ['PDF'], revision: REVISION_ESCANEO, verificacion: ['A color', 'Ambos lados', 'Legible'], observacionesRapidas: OBSERVACIONES_ESCANEO },
+  { tipo: 'Pago de trámite de titulación', formatos: ['PDF'], verificacion: ['Es el comprobante fiscal', 'Nombre completo del alumno'], observacionesRapidas: ['Sube el comprobante fiscal; no se aceptan vouchers, tickets ni capturas de pantalla.'] },
+  { tipo: 'Pago de expedición de título', formatos: ['PDF'], verificacion: ['Es el comprobante fiscal', 'Nombre completo del alumno'], observacionesRapidas: ['Sube el comprobante fiscal; no se aceptan vouchers, tickets ni capturas de pantalla.'] }
+];
+
+// Tipos de campo adicional y su formato. "mes" se captura como aaaa-mm.
+const TIPOS_CAMPO_ADICIONAL = { OPCION: 'opcion', MES: 'mes' };
+const PATRON_MES = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const ANIO_MINIMO_ESTUDIOS = 1950;
 
 // Nombres de todos los documentos del catalogo.
 const TIPOS_DOCUMENTO = CATALOGO_DOCUMENTOS.map(function (documento) {

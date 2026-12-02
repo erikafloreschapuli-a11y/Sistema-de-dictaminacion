@@ -621,6 +621,32 @@
       }
     }
 
+    /**
+     * Botones con las observaciones mas comunes del documento; cada clic
+     * agrega el texto a la observacion, que se puede editar antes de enviar.
+     */
+    function renderObservacionesRapidas(documento) {
+      const textos = documento.observacionesRapidas || [];
+      if (!textos.length) {
+        return '';
+      }
+      return '<div class="observaciones-rapidas">' + textos.map(function (texto) {
+        return '<button type="button" class="chip-observacion" data-accion="observacion-rapida" data-texto="' +
+          escapeHtml(texto) + '">' + escapeHtml(texto) + '</button>';
+      }).join('') + '</div>';
+    }
+
+    function agregarObservacionRapida(texto) {
+      const campo = document.getElementById('campo-observacion');
+      if (!campo || !texto) {
+        return;
+      }
+      if (campo.value.indexOf(texto) === -1) {
+        campo.value = campo.value.trim() ? campo.value.trim() + ' ' + texto : texto;
+      }
+      campo.focus();
+    }
+
     function obtenerDocumentoSeleccionado(expediente) {
       const documentos = expediente && expediente.documentos ? expediente.documentos : [];
       return documentos.find(function (documento) {
@@ -642,6 +668,18 @@
       if (documento.fecha_emision) {
         contenido += '<p class="documento-meta">Fecha de emisión: ' + escapeHtml(formatearFechaSolo(documento.fecha_emision)) + '</p>';
       }
+      const capturados = describirDatosAdicionales(documento);
+      if (capturados.length) {
+        contenido += '<div class="datos-capturados"><strong>Capturado por el alumno</strong>' +
+          capturados.map(function (texto) { return '<span>' + escapeHtml(texto) + '</span>'; }).join('') + '</div>';
+      }
+      if (documento.tieneArchivo && (documento.verificacion || []).length) {
+        // Apoyo visual para revisar; las casillas no se guardan.
+        contenido += '<div class="lista-verificacion-dictamen"><strong>Verifica</strong>' +
+          documento.verificacion.map(function (punto) {
+            return '<label class="casilla"><input type="checkbox"> ' + escapeHtml(punto) + '</label>';
+          }).join('') + '</div>';
+      }
 
       if (documento.fecha_carga) {
         contenido += '<p class="documento-meta">Cargado: ' + escapeHtml(formatearFechaHora(documento.fecha_carga)) + '</p>';
@@ -659,7 +697,7 @@
         contenido +=
           '<label class="campo">Observación <span class="texto-secundario">Obligatoria si vas a observar el documento.</span>' +
             '<textarea id="campo-observacion" maxlength="1000" placeholder="Ej. La imagen no es legible, vuelve a escanearla."></textarea>' +
-          '</label>' +
+          '</label>' + renderObservacionesRapidas(documento) +
           '<div class="formulario-acciones">' +
             '<button type="button" class="boton" data-accion="aprobar" ' +
               'data-tipo="' + escapeHtml(documento.tipo_documento) + '">' + icono('check') + 'Aprobar</button>' +
@@ -670,7 +708,7 @@
         contenido +=
           '<label class="campo">Pedir que lo actualice <span class="texto-secundario">Úsalo si no sirve para este trámite.</span>' +
             '<textarea id="campo-observacion" maxlength="1000" placeholder="Ej. El acta no es legible para titulación, sube una actualizada."></textarea>' +
-          '</label>' +
+          '</label>' + renderObservacionesRapidas(documento) +
           '<div class="formulario-acciones">' +
             '<button type="button" class="boton boton-peligro-solido" data-accion="solicitar-actualizacion" ' +
               'data-tipo="' + escapeHtml(documento.tipo_documento) + '">' + icono('alerta') + 'Pedir actualización</button>' +
@@ -707,6 +745,8 @@
         solicitarActualizacion(boton);
       } else if (boton.dataset.accion === 'cambiar-asignacion') {
         cambiarAsignacion(boton);
+      } else if (boton.dataset.accion === 'observacion-rapida') {
+        agregarObservacionRapida(boton.dataset.texto);
       }
     }
 

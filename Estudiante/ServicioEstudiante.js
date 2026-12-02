@@ -146,6 +146,7 @@ function apiSubirDocumento(datos) {
 function procesarCargaDocumento(usuario, estudiante, contexto, requisito, datos) {
   const archivo = prepararArchivoParaCarga(datos, obtenerTipoCatalogo(requisito.tipo_documento).formatos);
   const fechaEmision = validarFechaEmision(requisito, datos.fechaEmision);
+  const datosAdicionales = validarDatosAdicionales(obtenerTipoCatalogo(requisito.tipo_documento), datos.datosAdicionales);
 
   // Revision previa sin bloqueo para no subir un archivo que se rechazara.
   validarCargaPermitida(requisito, contexto.proceso, leerDocumentosDeEstudiante(estudiante.matricula));
@@ -157,7 +158,7 @@ function procesarCargaDocumento(usuario, estudiante, contexto, requisito, datos)
   let resultado;
   try {
     resultado = conBloqueoEscritura(function () {
-      return registrarCargaDocumento(usuario, estudiante, contexto, requisito, archivoDrive.getUrl(), fechaEmision);
+      return registrarCargaDocumento(usuario, estudiante, contexto, requisito, archivoDrive.getUrl(), fechaEmision, datosAdicionales);
     });
   } catch (error) {
     descartarArchivo(archivoDrive);
@@ -194,7 +195,7 @@ function validarCargaPermitida(requisito, proceso, documentos) {
  * frescos y escribe Documentos, Historial y el estatus del alumno en el
  * tramite con una sola lectura de sus documentos.
  */
-function registrarCargaDocumento(usuario, estudiante, contexto, requisito, urlArchivo, fechaEmision) {
+function registrarCargaDocumento(usuario, estudiante, contexto, requisito, urlArchivo, fechaEmision, datosAdicionales) {
   const documentos = leerDocumentosDeEstudiante(estudiante.matricula);
   const resuelto = validarCargaPermitida(requisito, contexto.proceso, documentos);
   const documentoActual = resuelto.origen === ORIGEN_DOCUMENTO.PROPIO ? resuelto.registro : null;
@@ -213,7 +214,8 @@ function registrarCargaDocumento(usuario, estudiante, contexto, requisito, urlAr
     fecha_carga: new Date(),
     fecha_dictamen: '',
     dictaminador: '',
-    fecha_emision: fechaEmision || ''
+    fecha_emision: fechaEmision || '',
+    datos_adicionales: datosAdicionales || ''
   };
 
   if (documentoActual) {

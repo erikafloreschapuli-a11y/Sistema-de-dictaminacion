@@ -168,6 +168,16 @@
     const BYTES_POR_MEGABYTE = 1024 * 1024;
     const ORIGEN_REUTILIZADO = 'reutilizado';
 
+    // Revision del PDF en el navegador antes de subirlo (catalogo: revision).
+    // Se dibujan las primeras paginas a un ancho reducido y se cuentan los
+    // pixeles con color: un escaneo en grises casi no tiene diferencia entre
+    // sus canales rojo, verde y azul.
+    const MAXIMO_PAGINAS_REVISION = 2;
+    const ANCHO_MUESTRA_PX = 500;
+    const UMBRAL_DIFERENCIA_COLOR = 40;
+    const UMBRAL_PROPORCION_COLOR = 0.005;
+    const PUNTOS_POR_PULGADA = 72;
+
     document.addEventListener('DOMContentLoaded', function () {
       document.querySelectorAll('.menu-boton').forEach(function (boton) {
         boton.addEventListener('click', function () {
@@ -407,6 +417,9 @@
       if (documento.fecha_emision) {
         fechas.push('Emitido: ' + formatearFechaSolo(documento.fecha_emision));
       }
+      describirDatosAdicionales(documento).forEach(function (texto) {
+        fechas.push(texto);
+      });
       const verArchivo = documento.tieneArchivo
         ? '<button type="button" class="boton boton-mini boton-secundario" data-accion="ver" data-tipo="' + tipo + '">' +
           icono('ojo') + 'Ver archivo</button>'
@@ -435,13 +448,14 @@
         return '.' + String(formato).toLowerCase() + (formato === 'JPG' ? ',.jpeg' : '');
       }).join(',');
       const texto = documento.estatus === ESTATUS.OBSERVADO ? 'Sube el documento corregido' : 'Arrastra tu archivo aquí';
+      const camposAdicionales = renderCamposAdicionales(documento);
       const fechaEmision = documento.requiereFechaEmision
         ? '<label class="campo campo-emision">Fecha de emisión del documento' +
             '<input type="date" class="documento-emision" data-tipo="' + tipo + '">' +
             '<span class="texto-secundario">Máximo ' + documento.vigenciaMeses + ' meses de antigüedad.</span>' +
           '</label>'
         : '';
-      return fechaEmision + '<label class="zona-carga">' +
+      return camposAdicionales + fechaEmision + '<label class="zona-carga">' +
           '<input type="file" class="documento-archivo" data-tipo="' + tipo + '" accept="' + escapeHtml(aceptar) + '">' +
           icono('subir') +
           '<strong class="zona-titulo">' + texto + '</strong>' +
@@ -451,6 +465,171 @@
         '<button type="button" class="boton boton-bloque" data-accion="subir" data-tipo="' + tipo + '" disabled>' +
           icono('subir') + (documento.estatus === ESTATUS.OBSERVADO ? 'Volver a subir' : 'Subir documento') +
         '</button>';
+    }
+
+    /**
+     * Datos que el alumno captura junto con el archivo (por ejemplo, la
+     * legalizacion y el periodo de estudios del certificado). Si el
+     * documento fue observado, se muestran los que ya habia capturado.
+     */
+    function renderCamposAdicionales(documento) {
+      const campos = documento.campos || [];
+      if (!campos.length) {
+        return '';
+      }
+      const previos = documento.datos_adicionales || {};
+      const mesActual = new Date().toISOString().slice(0, 7);
+      return '<div class="campos-adicionales">' + campos.map(function (campo) {
+        const valor = previos[campo.clave] || '';
+        let control;
+        if (campo.tipo === 'opcion') {
+          control = '<select class="campo-adicional" data-clave="' + escapeHtml(campo.clave) + '">' +
+            '<option value="">Elige una opción</option>' +
+            campo.opciones.map(function (opcion) {
+              return '<option value="' + escapeHtml(opcion.valor) + '"' + (opcion.valor === valor ? ' selected' : '') + '>' +
+                escapeHtml(opcion.etiqueta) + '</option>';
+            }).join('') + '</select>';
+        } else {
+          control = '<input type="month" class="campo-adicional" data-clave="' + escapeHtml(campo.clave) + '" ' +
+            'max="' + mesActual + '" placeholder="aaaa-mm" value="' + escapeHtml(valor) + '">';
+        }
+        return '<label class="campo">' + escapeHtml(campo.etiqueta) + control + '</label>';
+      }).join('') + '</div>';
+    }
+
+    /**
+     * Lee los datos adicionales de la tarjeta. Devuelve { datos, faltante }.
+     */
+    function leerCamposAdicionales(tarjeta, documento) {
+      const datos = {};
+      let faltante = '';
+      (documento.campos || []).forEach(function (campo) {
+        const control = tarjeta.querySelector('.campo-adicional[data-clave="' + campo.clave + '"]');
+        const valor = control ? control.value.trim() : '';
+        if (!valor && !faltante) {
+          faltante = campo.etiqueta;
+        }
+        datos[campo.clave] = valor;
+      });
+      return { datos: datos, faltante: faltante };
+    }
+
+    /**
+     * Opciones elegidas que traen un aviso (por ejemplo, "todavia no lo
+     * legalizo"): se le muestra al alumno antes de subir.
+     */
+    function obtenerAvisosDeOpciones(documento, datos) {
+      return (documento.campos || []).map(function (campo) {
+        const opcion = (campo.opciones || []).find(function (item) { return item.valor === datos[campo.clave]; });
+        return opcion && opcion.aviso ? opcion.aviso : '';
+      }).filter(Boolean);
+    }
+
+    /**
+     * Abre el PDF en el navegador: cuenta paginas, revisa si tiene color y
+     * estima la resolucion de la imagen escaneada (null si no hay imagen).
+     */
+    async function analizarPdf(archivo) {
+      if (!window.pdfjsLib) {
+        return null;
+      }
+      const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await archivo.arrayBuffer()) }).promise;
+      const resultado = { paginas: pdf.numPages, color: false, ppp: null };
+      for (let numero = 1; numero <= Math.min(pdf.numPages, MAXIMO_PAGINAS_REVISION); numero++) {
+        const pagina = await pdf.getPage(numero);
+        const base = pagina.getViewport({ scale: 1 });
+        const vista = pagina.getViewport({ scale: ANCHO_MUESTRA_PX / base.width });
+        const lienzo = document.createElement('canvas');
+        lienzo.width = Math.floor(vista.width);
+        lienzo.height = Math.floor(vista.height);
+        const contexto = lienzo.getContext('2d', { willReadFrequently: true });
+        await pagina.render({ canvasContext: contexto, viewport: vista }).promise;
+        if (!resultado.color && tieneColor(contexto.getImageData(0, 0, lienzo.width, lienzo.height).data)) {
+          resultado.color = true;
+        }
+        const pppPagina = await estimarResolucion(pagina, base.width);
+        if (pppPagina && (resultado.ppp === null || pppPagina < resultado.ppp)) {
+          resultado.ppp = pppPagina;
+        }
+      }
+      return resultado;
+    }
+
+    function tieneColor(pixeles) {
+      let conColor = 0;
+      let revisados = 0;
+      // Se revisa uno de cada cuatro pixeles: suficiente y mas rapido.
+      for (let i = 0; i < pixeles.length; i += 16) {
+        const maximo = Math.max(pixeles[i], pixeles[i + 1], pixeles[i + 2]);
+        const minimo = Math.min(pixeles[i], pixeles[i + 1], pixeles[i + 2]);
+        revisados++;
+        if (maximo - minimo > UMBRAL_DIFERENCIA_COLOR) {
+          conColor++;
+        }
+      }
+      return revisados > 0 && conColor / revisados > UMBRAL_PROPORCION_COLOR;
+    }
+
+    /**
+     * Resolucion de la imagen mas grande de la pagina: su ancho en pixeles
+     * entre el ancho de la pagina en pulgadas. Un PDF digital sin imagen
+     * escaneada no tiene resolucion que revisar (null).
+     */
+    async function estimarResolucion(pagina, anchoPuntos) {
+      try {
+        const operaciones = await pagina.getOperatorList();
+        let mayorAncho = 0;
+        operaciones.fnArray.forEach(function (operacion, indice) {
+          if (operacion !== pdfjsLib.OPS.paintImageXObject) {
+            return;
+          }
+          const nombre = operaciones.argsArray[indice][0];
+          const imagen = pagina.objs.has(nombre) ? pagina.objs.get(nombre) : null;
+          if (imagen && imagen.width > mayorAncho) {
+            mayorAncho = imagen.width;
+          }
+        });
+        return mayorAncho ? mayorAncho / (anchoPuntos / PUNTOS_POR_PULGADA) : null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    /**
+     * Ayuda al alumno antes de subir: rechaza un PDF sin color y pide
+     * confirmar si tiene una sola pagina o resolucion baja. Si no se puede
+     * analizar, no se bloquea: el dictaminador lo revisa.
+     */
+    async function revisarArchivoAntesDeSubir(archivo, documento) {
+      const revision = documento.revision;
+      if (!revision || obtenerExtension(archivo.name) !== 'PDF') {
+        return true;
+      }
+      let analisis = null;
+      try {
+        analisis = await analizarPdf(archivo);
+      } catch (error) {
+        return true;
+      }
+      if (!analisis) {
+        return true;
+      }
+      if (revision.color && !analisis.color) {
+        mostrarAviso('Tu ' + documento.tipo_documento + ' parece estar en blanco y negro o en escala de grises. ' +
+          'Escanéalo a color a partir del documento original.', 'error', null, 0);
+        return false;
+      }
+      if (revision.ambosLados && analisis.paginas < 2 && !confirm(
+        'Tu archivo tiene una sola página. Si el documento es físico, escanéalo por ambos lados en el mismo PDF.\n\n' +
+        '¿Es un documento electrónico de una sola cara y quieres subirlo así?')) {
+        return false;
+      }
+      if (revision.pppMinimo && analisis.ppp && analisis.ppp < revision.pppMinimo && !confirm(
+        'La resolución parece baja (unos ' + Math.round(analisis.ppp) + ' ppp). Se recomienda escanear entre 200 y 300 ppp ' +
+        'con escáner o impresora multifuncional, no con celular.\n\n¿Quieres subirlo de todos modos?')) {
+        return false;
+      }
+      return true;
     }
 
     function manejarAccionDocumento(evento) {
@@ -546,8 +725,22 @@
         campoEmision.focus();
         return;
       }
+      const adicionales = leerCamposAdicionales(tarjeta, documento);
+      if (adicionales.faltante) {
+        mostrarAviso('Completa el dato: ' + adicionales.faltante, 'error');
+        return;
+      }
+      const avisos = obtenerAvisosDeOpciones(documento, adicionales.datos);
+      if (avisos.length && !confirm(avisos.join('\n') + '\n\n¿Quieres subirlo de todos modos?')) {
+        return;
+      }
 
       marcarCargando(boton, true);
+      boton.textContent = 'Revisando el archivo...';
+      if (!(await revisarArchivoAntesDeSubir(archivo, documento))) {
+        marcarCargando(boton, false);
+        return;
+      }
       boton.textContent = 'Subiendo...';
       try {
         const contenidoBase64 = await leerArchivoBase64(archivo);
@@ -555,6 +748,7 @@
           idProceso: estadoPagina.idProceso,
           tipoDocumento: tipoDocumento,
           fechaEmision: fechaEmision,
+          datosAdicionales: adicionales.datos,
           nombreArchivo: archivo.name,
           tipoMime: archivo.type,
           contenidoBase64: contenidoBase64

@@ -140,6 +140,37 @@ function formatearFechaSolo(valor) {
 }
 
 /**
+ * "2023-07" como "jul 2023".
+ */
+function formatearMes(valor) {
+  const partes = String(valor || '').split('-');
+  if (partes.length !== 2) {
+    return String(valor || '');
+  }
+  return new Date(Number(partes[0]), Number(partes[1]) - 1, 1).toLocaleDateString('es-MX', { month: 'short', year: 'numeric' });
+}
+
+/**
+ * Datos adicionales de un documento como textos cortos para las tarjetas:
+ * ["Legalizado: Sí", "Inicio de estudios: ago 2020", ...].
+ */
+function describirDatosAdicionales(documento) {
+  const datos = documento.datos_adicionales || {};
+  return (documento.campos || []).filter(function (campo) {
+    return datos[campo.clave];
+  }).map(function (campo) {
+    let valor = datos[campo.clave];
+    if (campo.tipo === 'opcion') {
+      const opcion = (campo.opciones || []).find(function (item) { return item.valor === valor; });
+      valor = opcion ? (opcion.resumen || opcion.etiqueta) : valor;
+    } else if (campo.tipo === 'mes') {
+      valor = formatearMes(valor);
+    }
+    return (campo.etiquetaCorta || campo.etiqueta) + ': ' + valor;
+  });
+}
+
+/**
  * Llena un selector de tramite con la respuesta del servidor
  * (procesos [{ id_proceso, nombre, activo }] e idProceso elegido).
  * dataset.listo indica que ya hay una eleccion que enviar al servidor.

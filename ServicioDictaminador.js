@@ -38,7 +38,7 @@ function apiObtenerExpedientesDictaminador(datos) {
     return Object.assign({
       ok: true,
       total: filtrados.length,
-      expedientes: filtrados,
+      expedientes: filtrados.map(resumirExpedienteParaLista),
       carreras: obtenerCarrerasRegistradas(expedientes),
       misAlumnos: expedientes.filter(function (expediente) { return expediente.dictaminador_asignado === usuario.correo; }).length,
       // Solo el Administrador ve la seleccion multiple para asignar.
@@ -225,6 +225,18 @@ function apiSolicitarActualizacionDocumento(datos) {
       notificado: notificacion.enviado,
       expediente: agregarDatosAsignacion(resultado.expediente, leerNombresPersonal())
     };
+  });
+}
+
+/**
+ * La lista solo pinta un punto por documento: se manda tipo y estatus, no
+ * el catalogo completo de cada documento (con miles de alumnos pesaria mucho).
+ */
+function resumirExpedienteParaLista(expediente) {
+  return Object.assign({}, expediente, {
+    documentos: expediente.documentos.map(function (documento) {
+      return { tipo_documento: documento.tipo_documento, estatus: documento.estatus };
+    })
   });
 }
 

@@ -57,6 +57,19 @@
 .barra-seleccion-accion select { max-width: 200px; }
 .expediente-fila { display: flex; align-items: center; gap: 8px; }
 .expediente-fila .expediente-item { flex: 1; min-width: 0; }
+/* Datos capturados, verificacion y observaciones rapidas */
+.datos-capturados, .lista-verificacion-dictamen {
+  display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--radio-chico);
+  background: var(--verde-50); font-size: 13px;
+}
+.lista-verificacion-dictamen { background: #f8faf9; border: 1px solid var(--borde); }
+.lista-verificacion-dictamen .casilla { padding-bottom: 0; font-size: 13px; }
+.observaciones-rapidas { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-observacion {
+  border: 1px solid var(--borde); border-radius: 999px; background: #fff; color: var(--texto);
+  padding: 4px 10px; font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.chip-observacion:hover { border-color: var(--verde-700); background: var(--verde-50); }
 .expediente-lado { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .puntos { display: flex; gap: 4px; }
 .punto { width: 9px; height: 9px; border-radius: 50%; background: var(--gris-300); }
