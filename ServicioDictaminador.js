@@ -151,6 +151,10 @@ function apiDictaminarDocumento(datos) {
       };
     });
 
+    if (estatusNuevo === ESTATUS_DOCUMENTO.APROBADO) {
+      // Fuera del lock: Drive es lento y el dictamen ya quedo guardado.
+      sincronizarAccesosDirectosDeAlumno(String(resultado.estudiante.matricula), { excluirProceso: String(datos.idProceso).trim() });
+    }
     const expedienteCompleto = resultado.expediente.estatus === ESTATUS_EXPEDIENTE.COMPLETO;
     let notificacion = null;
     if (estatusNuevo === ESTATUS_DOCUMENTO.OBSERVADO) {
@@ -218,6 +222,8 @@ function apiSolicitarActualizacionDocumento(datos) {
       };
     });
 
+    // El tramite ya no toma ese documento del expediente: se quita su acceso directo.
+    sincronizarAccesosDirectosDeAlumno(String(resultado.estudiante.matricula), { soloProceso: String(datos.idProceso).trim() });
     const notificacion = notificarDocumentoObservado(resultado.estudiante, resultado.expediente, resultado.tipoDocumento, observacion, usuario);
     return {
       ok: true,

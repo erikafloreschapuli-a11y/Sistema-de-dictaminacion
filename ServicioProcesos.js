@@ -62,8 +62,38 @@ function convertirProceso(fila) {
     activo: esUsuarioActivo(fila.activo),
     fecha_apertura: convertirAFecha(fila.fecha_apertura),
     fecha_cierre: convertirAFecha(fila.fecha_cierre),
+    anio: calcularAnioProceso(fila),
     _fila: fila._fila
   };
+}
+
+/**
+ * Anio guardado del tramite; los creados antes de existir la columna toman
+ * el de su apertura (o el de su alta).
+ */
+function calcularAnioProceso(fila) {
+  const guardado = Number(fila.anio);
+  if (Number.isInteger(guardado) && guardado > 0) {
+    return guardado;
+  }
+  const referencia = convertirAFecha(fila.fecha_apertura) || convertirAFecha(fila.fecha_alta) || new Date();
+  return referencia.getFullYear();
+}
+
+/**
+ * Valida el anio que manda el Administrador; vacio = anio de la apertura.
+ */
+function validarAnioProceso(valor, apertura) {
+  const texto = String(valor === undefined || valor === null ? '' : valor).trim();
+  if (!texto) {
+    return (apertura || new Date()).getFullYear();
+  }
+  const anio = Number(texto);
+  const maximo = new Date().getFullYear() + ANIOS_ADELANTE_TRAMITE;
+  if (!Number.isInteger(anio) || anio < ANIO_MINIMO_TRAMITE || anio > maximo) {
+    throw crearError('VALIDACION', 'El año del trámite debe estar entre ' + ANIO_MINIMO_TRAMITE + ' y ' + maximo + '.');
+  }
+  return anio;
 }
 
 /**
@@ -574,6 +604,7 @@ function apiObtenerProcesos() {
         return {
           id_proceso: proceso.id_proceso,
           nombre: proceso.nombre,
+          anio: proceso.anio,
           activo: proceso.activo,
           abierto: estaProcesoAbierto(proceso),
           fecha_apertura: formatearFechaSolo(proceso.fecha_apertura),
@@ -611,8 +642,10 @@ function apiGuardarProceso(datos) {
     const cierre = convertirAFecha(parametros.fechaCierre);
     const requisitos = validarRequisitosRecibidos(parametros.requisitos);
     validarDatosProceso(nombre, apertura, cierre);
+    const anio = validarAnioProceso(parametros.anio, apertura);
 
     const resultado = conBloqueoEscritura(function () {
+      asegurarColumnas(HOJAS.PROCESOS, COLUMNAS_HOJAS.PROCESOS);
       const existentes = leerProcesos();
       const repetido = existentes.find(function (proceso) {
         return proceso.nombre.toLowerCase() === nombre.toLowerCase() && proceso.id_proceso !== idProceso;
@@ -623,14 +656,14 @@ function apiGuardarProceso(datos) {
       const actual = idProceso ? obtenerProceso(idProceso) : null;
       const id = actual ? actual.id_proceso : generarId(PREFIJO_ID_PROCESO);
       if (actual) {
-        actualizarRegistro(HOJAS.PROCESOS, actual._fila, { nombre: nombre, fecha_apertura: apertura || '', fecha_cierre: cierre || '' });
+        actualizarRegistro(HOJAS.PROCESOS, actual._fila, { nombre: nombre, fecha_apertura: apertura || '', fecha_cierre: cierre || '', anio: anio });
         eliminarFilas(HOJAS.REQUISITOS_PROCESO, buscarFilasPorValor(HOJAS.REQUISITOS_PROCESO, 'id_proceso', id).map(function (fila) {
           return fila._fila;
         }));
       } else {
         insertarRegistros(HOJAS.PROCESOS, [{
           id_proceso: id, nombre: nombre, activo: false,
-          fecha_apertura: apertura || '', fecha_cierre: cierre || '', fecha_alta: new Date()
+          fecha_apertura: apertura || '', fecha_cierre: cierre || '', fecha_alta: new Date(), anio: anio
         }]);
       }
       insertarRegistros(HOJAS.REQUISITOS_PROCESO, requisitos.map(function (requisito, indice) {
@@ -643,14 +676,19 @@ function apiGuardarProceso(datos) {
         estatus_nuevo: actual ? 'Editado' : 'Creado',
         observacion: nombre + ': ' + requisitos.map(function (requisito) { return requisito.tipo_documento; }).join(', ')
       });
-      return { idProceso: id, creado: !actual };
+      return { idProceso: id, creado: !actual, anterior: actual };
     });
+    // Fuera del lock: si cambio el nombre o el anio, su carpeta de Drive se
+    // mueve con el para que los archivos nuevos y los viejos sigan juntos.
+    const aviso = resultado.anterior
+      ? reubicarCarpetaTramite(resultado.anterior, { nombre: nombre, anio: anio })
+      : '';
     return {
       ok: true,
       idProceso: resultado.idProceso,
-      mensaje: resultado.creado
+      mensaje: (resultado.creado
         ? 'Trámite creado. Queda apagado hasta que lo enciendas.'
-        : 'Trámite actualizado.'
+        : 'Trámite actualizado.') + (aviso ? ' ' + aviso : '')
     };
   });
 }

@@ -33,7 +33,8 @@ const COLUMNAS_HOJAS = {
   HISTORIAL: ['id_registro', 'fecha_hora', 'usuario', 'matricula', 'tipo_documento', 'estatus_anterior', 'estatus_nuevo', 'observacion'],
   CONFIGURACION: ['clave', 'valor'],
   // Tramites que el Administrador enciende o apaga (nuevo ingreso, titulacion...).
-  PROCESOS: ['id_proceso', 'nombre', 'activo', 'fecha_apertura', 'fecha_cierre', 'fecha_alta'],
+  // anio: ciclo al que pertenece; agrupa sus carpetas en Drive (Raiz -> Anio -> Tramite).
+  PROCESOS: ['id_proceso', 'nombre', 'activo', 'fecha_apertura', 'fecha_cierre', 'fecha_alta', 'anio'],
   // Documentos que pide cada proceso y si se pueden reutilizar.
   REQUISITOS_PROCESO: ['id_proceso', 'tipo_documento', 'regla', 'vigencia_meses', 'orden'],
   // Alumnos habilitados en cada proceso, con su carrera y generacion de ese
@@ -179,6 +180,11 @@ const ORIGEN_DOCUMENTO = {
 // Prefijo y longitud del nombre de un proceso.
 const PREFIJO_ID_PROCESO = 'PRO-';
 const LONGITUD_MAXIMA_NOMBRE_PROCESO = 80;
+
+// Rango aceptado para el anio de un tramite. Si el Administrador no lo
+// indica, se toma el anio de la fecha de apertura (o el actual).
+const ANIO_MINIMO_TRAMITE = 2020;
+const ANIOS_ADELANTE_TRAMITE = 5;
 
 // Proceso interno de la prueba de carga: no aparece en ningun panel.
 const ID_PROCESO_PRUEBA = 'PRO-PRUEBA-DE-CARGA';
@@ -361,6 +367,10 @@ const FUNCION_CONTINUAR_CARPETAS = 'continuarCreacionCarpetas';
 // Drive por cada carga de archivo (criterio de 200 cargas simultaneas).
 const PREFIJO_CACHE_CARPETA = 'carpeta_';
 const DURACION_CACHE_CARPETA_SEGUNDOS = 6 * 60 * 60;
+
+// Accesos directos a documentos reutilizados: al habilitar alumnos se crean
+// los que alcancen en este plazo; el resto, con acomodarCarpetasPorAnio().
+const TIEMPO_ACCESOS_DIRECTOS_IMPORTACION_MS = 30 * 1000;
 
 // Prueba de carga (criterio "200 cargas simultaneas"). Sus alumnos se
 // distinguen por el prefijo de matricula, no aparecen en reportes ni para

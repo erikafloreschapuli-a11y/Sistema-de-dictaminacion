@@ -29,7 +29,12 @@ function instalarSistema() {
   const clavesAgregadas = agregarConfiguracionFaltante();
   const carpeta = obtenerCarpetaRaizDrive();
   const permisos = sincronizarPermisosCarpeta();
+  const inicio = Date.now();
+  const movidas = moverCarpetasDeTramiteASuAnio();
   const carpetas = crearCarpetasConContinuacion(leerTodasLasCarpetas(), TIEMPO_CARPETAS_SEGUNDO_PLANO_MS);
+  // Lo que quede del plazo se usa para los accesos directos (RNF-04: 6 minutos).
+  const accesos = sincronizarTodosLosAccesosDirectos(
+    Math.max(TIEMPO_CARPETAS_SEGUNDO_PLANO_MS - (Date.now() - inicio), 0));
 
   const resumen = [
     'Libro maestro: ' + libro.getName() + ' (' + libro.getUrl() + ')',
@@ -37,8 +42,32 @@ function instalarSistema() {
     'Claves de configuración agregadas: ' + (clavesAgregadas.length ? clavesAgregadas.join(', ') : 'ninguna'),
     'Carpeta raíz: ' + carpeta.getName() + ' (' + carpeta.getUrl() + ')',
     'Personal con acceso a la carpeta: ' + permisos.conAcceso + '; sin acceso (inactivos): ' + permisos.sinAcceso,
-    'Carpetas de estudiantes creadas: ' + carpetas.creadas + '; pendientes: ' + carpetas.pendientes
+    'Carpetas de trámite movidas a su año: ' + movidas,
+    'Carpetas de estudiantes creadas: ' + carpetas.creadas + '; pendientes: ' + carpetas.pendientes,
+    'Alumnos con accesos directos revisados: ' + accesos.revisados +
+      (accesos.pendientes ? '; pendientes (ejecuta acomodarCarpetasPorAnio): ' + accesos.pendientes : '')
   ].concat(permisos.avisos);
+  console.log(resumen.join('\n'));
+  return resumen;
+}
+
+/**
+ * Acomoda Drive a la estructura Raiz -> Anio -> Tramite: mueve las carpetas
+ * de tramite que siguen directo en la raiz a la carpeta de su anio y crea
+ * los accesos directos de los documentos reutilizados. Se puede ejecutar
+ * varias veces; solo mueve o crea lo que falte. instalarSistema() ya la
+ * incluye; sirve sola si quedaron accesos directos pendientes.
+ */
+function acomodarCarpetasPorAnio() {
+  const inicio = Date.now();
+  const movidas = moverCarpetasDeTramiteASuAnio();
+  const plazoRestante = Math.max(TIEMPO_CARPETAS_SEGUNDO_PLANO_MS - (Date.now() - inicio), 0);
+  const accesos = sincronizarTodosLosAccesosDirectos(plazoRestante);
+  const resumen = [
+    'Carpetas de trámite movidas a su año: ' + movidas,
+    'Alumnos con accesos directos revisados: ' + accesos.revisados +
+      (accesos.pendientes ? '; pendientes (vuelve a ejecutar acomodarCarpetasPorAnio): ' + accesos.pendientes : '')
+  ];
   console.log(resumen.join('\n'));
   return resumen;
 }

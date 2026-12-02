@@ -67,6 +67,22 @@ function obtenerEncabezados(nombreHoja) {
 }
 
 /**
+ * Agrega a la hoja las columnas de su definicion que falten. Se usa antes
+ * de escribir una columna nueva, por si todavia no se ejecuto instalarSistema():
+ * sin ella, insertarRegistros descartaria el dato sin avisar.
+ */
+function asegurarColumnas(nombreHoja, columnas) {
+  const actuales = obtenerEncabezados(nombreHoja);
+  const faltan = columnas.some(function (columna) {
+    return actuales.indexOf(columna) === -1;
+  });
+  if (faltan) {
+    agregarEncabezadosFaltantes(obtenerHojaObligatoria(nombreHoja), columnas);
+    delete cacheEjecucion.encabezados[nombreHoja];
+  }
+}
+
+/**
  * Posicion (base 0) de una columna o error si no existe.
  */
 function obtenerIndiceColumna(nombreHoja, nombreColumna) {

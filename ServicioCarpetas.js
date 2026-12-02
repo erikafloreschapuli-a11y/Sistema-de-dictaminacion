@@ -1,9 +1,13 @@
 /**
  * ServicioCarpetas.js
  * Estructura de carpetas en Google Drive (RF-32 a RF-34):
- *   Carpeta raiz -> Tramite -> Carrera -> Matricula
- * Cada tramite (nuevo ingreso, titulacion...) tiene su carpeta, asi un
- * alumno que pasa por varios tiene sus archivos separados por tramite.
+ *   Carpeta raiz -> Anio -> Tramite -> Carrera -> Matricula
+ * El anio es el del tramite (su ciclo), no la generacion del alumno: asi un
+ * tramite queda completo en una sola carpeta aunque tenga alumnos de varias
+ * generaciones. Cada tramite tiene su carpeta, y un alumno que pasa por
+ * varios tiene sus archivos separados por tramite. Los documentos que un
+ * tramite reutiliza de otro aparecen como acceso directo al original.
+ * La prueba de carga no lleva anio: su carpeta va directo en la raiz.
  * Las carpetas se crean al habilitar alumnos en un tramite; la carga de
  * archivos solo las busca (y las crea si faltara alguna).
  */
@@ -63,14 +67,31 @@ function buscarCarpetaActiva(iterador) {
 
 /**
  * Datos que ubican la carpeta de un alumno en un tramite:
- * { matricula, carrera, grupo } donde grupo es el nombre del tramite.
+ * { matricula, carrera, grupo, anio } donde grupo es el nombre del tramite.
  */
 function construirDatosCarpeta(estudiante, contexto) {
   return {
     matricula: String(estudiante.matricula || '').trim(),
     carrera: contexto.inscripcion.carrera || String(estudiante.carrera || '').trim(),
-    grupo: contexto.proceso.id_proceso === ID_PROCESO_PRUEBA ? NOMBRE_GRUPO_PRUEBA : contexto.proceso.nombre
+    grupo: contexto.proceso.id_proceso === ID_PROCESO_PRUEBA ? NOMBRE_GRUPO_PRUEBA : contexto.proceso.nombre,
+    anio: obtenerAnioCarpeta(contexto.proceso)
   };
+}
+
+/**
+ * Nombre de la carpeta del anio de un tramite ('' para la prueba de carga).
+ */
+function obtenerAnioCarpeta(proceso) {
+  return proceso.id_proceso === ID_PROCESO_PRUEBA ? '' : String(proceso.anio || '').trim();
+}
+
+/**
+ * Carpeta del tramite dentro de su anio; la crea si falta.
+ */
+function obtenerCarpetaTramite(raiz, anio, nombreTramite) {
+  const anioLimpio = String(anio || '').trim();
+  const padre = anioLimpio ? obtenerOCrearCarpeta(raiz, anioLimpio) : raiz;
+  return obtenerOCrearCarpeta(padre, nombreTramite);
 }
 
 function obtenerNombreCarpetaGrupo(datosCarpeta) {
@@ -82,12 +103,13 @@ function obtenerNombreCarpetaCarrera(datosCarpeta) {
 }
 
 function obtenerClaveCacheCarpeta(datosCarpeta) {
-  return PREFIJO_CACHE_CARPETA + obtenerNombreCarpetaGrupo(datosCarpeta).toLowerCase() + '|' +
+  return PREFIJO_CACHE_CARPETA + String(datosCarpeta.anio || '').trim() + '|' +
+    obtenerNombreCarpetaGrupo(datosCarpeta).toLowerCase() + '|' +
     String(datosCarpeta.matricula).trim().toLowerCase();
 }
 
 /**
- * Devuelve la carpeta Tramite -> Carrera -> Matricula del alumno.
+ * Devuelve la carpeta Anio -> Tramite -> Carrera -> Matricula del alumno.
  * Primero usa el ID en cache; si no, la busca y solo crea lo que falte.
  */
 function obtenerCarpetaExpediente(datosCarpeta) {
@@ -110,7 +132,7 @@ function obtenerCarpetaExpediente(datosCarpeta) {
     cache.remove(claveCache);
   }
 
-  const carpetaGrupo = obtenerOCrearCarpeta(obtenerCarpetaRaizDrive(), obtenerNombreCarpetaGrupo(datosCarpeta));
+  const carpetaGrupo = obtenerCarpetaTramite(obtenerCarpetaRaizDrive(), datosCarpeta.anio, obtenerNombreCarpetaGrupo(datosCarpeta));
   const carpetaCarrera = obtenerOCrearCarpeta(carpetaGrupo, obtenerNombreCarpetaCarrera(datosCarpeta));
   const carpetaMatricula = obtenerOCrearCarpeta(carpetaCarrera, matricula);
   cache.put(claveCache, carpetaMatricula.getId(), DURACION_CACHE_CARPETA_SEGUNDOS);
@@ -146,8 +168,8 @@ function listarSubcarpetas(carpetaPadre) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Agrupa los datos de carpeta por tramite y carrera:
- * { tramite: { carrera: [matriculas] } }
+ * Agrupa los datos de carpeta por anio y tramite, y luego por carrera:
+ * { 'anio|tramite': { anio, grupo, carreras: { carrera: [matriculas] } } }
  */
 function agruparEstudiantesPorCarrera(listaCarpetas) {
   const grupos = {};
@@ -156,11 +178,13 @@ function agruparEstudiantesPorCarrera(listaCarpetas) {
     if (!matricula) {
       return;
     }
+    const anio = String(datosCarpeta.anio || '').trim();
     const grupo = obtenerNombreCarpetaGrupo(datosCarpeta);
+    const clave = anio + '|' + grupo;
     const carrera = obtenerNombreCarpetaCarrera(datosCarpeta);
-    grupos[grupo] = grupos[grupo] || {};
-    grupos[grupo][carrera] = grupos[grupo][carrera] || [];
-    grupos[grupo][carrera].push(matricula);
+    grupos[clave] = grupos[clave] || { anio: anio, grupo: grupo, carreras: {} };
+    grupos[clave].carreras[carrera] = grupos[clave].carreras[carrera] || [];
+    grupos[clave].carreras[carrera].push(matricula);
   });
   return grupos;
 }
@@ -178,10 +202,11 @@ function crearCarpetasDeEstudiantes(listaCarpetas, plazoMs) {
   const cache = CacheService.getScriptCache();
   let sinTiempo = false;
 
-  Object.keys(grupos).forEach(function (grupo) {
-    const carpetaGrupo = obtenerOCrearCarpeta(raiz, grupo);
-    Object.keys(grupos[grupo]).forEach(function (carrera) {
-      const matriculas = grupos[grupo][carrera];
+  Object.keys(grupos).forEach(function (clave) {
+    const grupo = grupos[clave];
+    const carpetaGrupo = obtenerCarpetaTramite(raiz, grupo.anio, grupo.grupo);
+    Object.keys(grupo.carreras).forEach(function (carrera) {
+      const matriculas = grupo.carreras[carrera];
       if (sinTiempo) {
         resultado.pendientes += matriculas.length;
         return;
@@ -200,7 +225,8 @@ function crearCarpetasDeEstudiantes(listaCarpetas, plazoMs) {
         }
         const carpeta = carpetaCarrera.createFolder(matricula);
         existentes[matricula] = carpeta;
-        cache.put(obtenerClaveCacheCarpeta({ matricula: matricula, grupo: grupo }), carpeta.getId(), DURACION_CACHE_CARPETA_SEGUNDOS);
+        cache.put(obtenerClaveCacheCarpeta({ matricula: matricula, grupo: grupo.grupo, anio: grupo.anio }),
+          carpeta.getId(), DURACION_CACHE_CARPETA_SEGUNDOS);
         resultado.creadas++;
       });
     });
@@ -232,19 +258,23 @@ function crearCarpetasConContinuacion(listaCarpetas, plazoMs) {
  * Carpetas de todos los alumnos habilitados en todos los tramites.
  */
 function leerTodasLasCarpetas() {
-  const nombres = {};
-  leerHoja(HOJAS.PROCESOS).forEach(function (fila) {
-    nombres[String(fila.id_proceso || '').trim()] = String(fila.nombre || '').trim();
+  const procesos = {};
+  leerHoja(HOJAS.PROCESOS).map(convertirProceso).forEach(function (proceso) {
+    procesos[proceso.id_proceso] = proceso;
   });
   return leerHoja(HOJAS.ALUMNOS_PROCESO).map(function (fila) {
-    const id = String(fila.id_proceso || '').trim();
+    const proceso = procesos[String(fila.id_proceso || '').trim()];
+    if (!proceso) {
+      return null;
+    }
     return {
       matricula: String(fila.matricula || '').trim(),
       carrera: String(fila.carrera || '').trim(),
-      grupo: id === ID_PROCESO_PRUEBA ? NOMBRE_GRUPO_PRUEBA : nombres[id]
+      grupo: proceso.id_proceso === ID_PROCESO_PRUEBA ? NOMBRE_GRUPO_PRUEBA : proceso.nombre,
+      anio: obtenerAnioCarpeta(proceso)
     };
   }).filter(function (datosCarpeta) {
-    return datosCarpeta.grupo;
+    return datosCarpeta && datosCarpeta.grupo;
   });
 }
 
@@ -271,6 +301,232 @@ function eliminarActivadoresCarpetas() {
       ScriptApp.deleteTrigger(activador);
     }
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Mover carpetas de tramite (cambio de nombre o anio, migracion)      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Mueve la carpeta de un tramite cuando cambia su nombre o su anio. Mover
+ * en Drive no cambia los enlaces: los archivos guardados siguen abriendo.
+ * Devuelve un aviso para el Administrador si Drive fallo ('' si todo bien).
+ */
+function reubicarCarpetaTramite(anterior, nuevo) {
+  const anioAnterior = String(anterior.anio || '').trim();
+  const anioNuevo = String(nuevo.anio || '').trim();
+  if (anterior.nombre === nuevo.nombre && anioAnterior === anioNuevo) {
+    return '';
+  }
+  try {
+    const raiz = obtenerCarpetaRaizDrive();
+    const padreAnterior = buscarCarpetaActiva(raiz.getFoldersByName(anioAnterior));
+    const origen = (padreAnterior && buscarCarpetaActiva(padreAnterior.getFoldersByName(anterior.nombre))) ||
+      buscarCarpetaActiva(raiz.getFoldersByName(anterior.nombre));
+    if (!origen) {
+      return '';
+    }
+    moverCarpetaCombinando(origen, obtenerOCrearCarpeta(raiz, anioNuevo), nuevo.nombre);
+    return '';
+  } catch (error) {
+    console.error('No se pudo mover la carpeta del trámite ' + anterior.nombre + ': ' + error.message);
+    return 'No se pudo mover su carpeta en Drive; ejecuta acomodarCarpetasPorAnio() desde el editor.';
+  }
+}
+
+/**
+ * Pone la carpeta origen dentro de destinoPadre con el nombre indicado. Si
+ * alli ya existe una carpeta con ese nombre, junta su contenido en ella.
+ */
+function moverCarpetaCombinando(origen, destinoPadre, nombre) {
+  const existente = buscarCarpetaActiva(destinoPadre.getFoldersByName(nombre));
+  if (existente && existente.getId() !== origen.getId()) {
+    combinarCarpetas(origen, existente);
+    return existente;
+  }
+  if (origen.getName() !== nombre) {
+    origen.setName(nombre);
+  }
+  origen.moveTo(destinoPadre);
+  return origen;
+}
+
+/**
+ * Pasa todo el contenido de origen a destino (juntando subcarpetas con el
+ * mismo nombre) y manda origen, ya vacia, a la papelera.
+ */
+function combinarCarpetas(origen, destino) {
+  const subcarpetas = origen.getFolders();
+  while (subcarpetas.hasNext()) {
+    const subcarpeta = subcarpetas.next();
+    if (subcarpeta.isTrashed()) {
+      continue;
+    }
+    const igual = buscarCarpetaActiva(destino.getFoldersByName(subcarpeta.getName()));
+    if (igual) {
+      combinarCarpetas(subcarpeta, igual);
+    } else {
+      subcarpeta.moveTo(destino);
+    }
+  }
+  const archivos = origen.getFiles();
+  while (archivos.hasNext()) {
+    const archivo = archivos.next();
+    if (!archivo.isTrashed()) {
+      archivo.moveTo(destino);
+    }
+  }
+  origen.setTrashed(true);
+}
+
+/**
+ * Mueve a la carpeta de su anio las carpetas de tramite que siguen directo
+ * en la raiz (estructura anterior). Devuelve cuantas movio.
+ */
+function moverCarpetasDeTramiteASuAnio() {
+  const raiz = obtenerCarpetaRaizDrive();
+  let movidas = 0;
+  leerProcesos().forEach(function (proceso) {
+    const suelta = buscarCarpetaActiva(raiz.getFoldersByName(proceso.nombre));
+    if (suelta) {
+      moverCarpetaCombinando(suelta, obtenerOCrearCarpeta(raiz, String(proceso.anio)), proceso.nombre);
+      movidas++;
+    }
+  });
+  return movidas;
+}
+
+/* ------------------------------------------------------------------ */
+/* Accesos directos a documentos reutilizados                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Deja en la carpeta del alumno de cada tramite un acceso directo a los
+ * documentos que ese tramite toma de otro (el original no se copia ni se
+ * mueve), y quita los que ya no aplican.
+ * opciones: { soloProceso, excluirProceso }. Una carpeta sin documentos
+ * reutilizados solo se abre si es soloProceso (para quitar accesos viejos).
+ * Nunca lanza errores: el dictamen o la carga ya quedaron guardados.
+ */
+function sincronizarAccesosDirectosDeAlumno(matricula, opciones) {
+  const filtro = opciones || {};
+  try {
+    const inscripciones = leerInscripcionesDeAlumno(matricula).filter(function (inscripcion) {
+      return inscripcion.id_proceso !== ID_PROCESO_PRUEBA &&
+        inscripcion.id_proceso !== filtro.excluirProceso &&
+        (!filtro.soloProceso || inscripcion.id_proceso === filtro.soloProceso);
+    });
+    if (!inscripciones.length) {
+      return 0;
+    }
+    const documentos = leerDocumentosDeEstudiante(matricula);
+    const requisitosPorProceso = leerRequisitosPorProceso();
+    const estudiante = buscarPorClave(HOJAS.ESTUDIANTES, 'matricula', matricula) || { matricula: matricula };
+    let ajustadas = 0;
+    inscripciones.forEach(function (inscripcion) {
+      const proceso = obtenerProceso(inscripcion.id_proceso);
+      const objetivos = calcularArchivosReutilizados(requisitosPorProceso[proceso.id_proceso] || [], proceso, documentos);
+      if (!Object.keys(objetivos).length && filtro.soloProceso !== proceso.id_proceso) {
+        return;
+      }
+      const carpeta = obtenerCarpetaExpediente(construirDatosCarpeta(estudiante, { proceso: proceso, inscripcion: inscripcion }));
+      ajustarAccesosDirectos(carpeta, objetivos);
+      ajustadas++;
+    });
+    return ajustadas;
+  } catch (error) {
+    console.error('No se pudieron actualizar los accesos directos de ' + matricula + ': ' + error.message);
+    return 0;
+  }
+}
+
+/**
+ * IDs de Drive de los archivos que el tramite toma de otro: { id: true }.
+ */
+function calcularArchivosReutilizados(requisitos, proceso, documentos) {
+  const objetivos = {};
+  requisitos.forEach(function (requisito) {
+    const resuelto = resolverRequisito(requisito, proceso, documentos);
+    if (resuelto.origen === ORIGEN_DOCUMENTO.REUTILIZADO) {
+      const idArchivo = obtenerIdArchivoDrive(resuelto.registro.url_archivo);
+      if (idArchivo) {
+        objetivos[idArchivo] = true;
+      }
+    }
+  });
+  return objetivos;
+}
+
+/**
+ * Crea los accesos directos que falten y manda a la papelera los que
+ * apunten a otro archivo (o esten repetidos).
+ */
+function ajustarAccesosDirectos(carpeta, objetivos) {
+  const presentes = {};
+  const accesos = carpeta.getFilesByType(MimeType.SHORTCUT);
+  while (accesos.hasNext()) {
+    const acceso = accesos.next();
+    if (acceso.isTrashed()) {
+      continue;
+    }
+    const destino = acceso.getTargetId();
+    if (objetivos[destino] && !presentes[destino]) {
+      presentes[destino] = true;
+    } else {
+      acceso.setTrashed(true);
+    }
+  }
+  Object.keys(objetivos).forEach(function (idArchivo) {
+    if (!presentes[idArchivo]) {
+      carpeta.createShortcut(idArchivo);
+    }
+  });
+}
+
+/**
+ * Revisa los accesos directos de varios alumnos hasta agotar el plazo.
+ * Solo toca a quienes tienen algun documento aprobado (los unicos que se
+ * pueden reutilizar). Devuelve { revisados, pendientes }.
+ */
+function sincronizarAccesosDirectosDeVarios(matriculas, plazoMs, opciones) {
+  const inicio = Date.now();
+  const conAprobados = {};
+  leerHoja(HOJAS.DOCUMENTOS).forEach(function (documento) {
+    if (normalizarEstatusDocumento(documento.estatus) === ESTATUS_DOCUMENTO.APROBADO) {
+      conAprobados[String(documento.matricula || '').trim()] = true;
+    }
+  });
+  const resultado = { revisados: 0, pendientes: 0 };
+  matriculas.forEach(function (matricula) {
+    if (!conAprobados[matricula]) {
+      return;
+    }
+    if (Date.now() - inicio > plazoMs) {
+      resultado.pendientes++;
+      return;
+    }
+    sincronizarAccesosDirectosDeAlumno(matricula, opciones);
+    resultado.revisados++;
+  });
+  return resultado;
+}
+
+/**
+ * Todos los alumnos que estan en mas de un tramite (solo ellos pueden
+ * reutilizar documentos).
+ */
+function sincronizarTodosLosAccesosDirectos(plazoMs) {
+  const tramitesPorAlumno = {};
+  leerHoja(HOJAS.ALUMNOS_PROCESO).forEach(function (fila) {
+    const matricula = String(fila.matricula || '').trim();
+    if (matricula && String(fila.id_proceso || '').trim() !== ID_PROCESO_PRUEBA) {
+      tramitesPorAlumno[matricula] = (tramitesPorAlumno[matricula] || 0) + 1;
+    }
+  });
+  const conVarios = Object.keys(tramitesPorAlumno).filter(function (matricula) {
+    return tramitesPorAlumno[matricula] > 1;
+  });
+  return sincronizarAccesosDirectosDeVarios(conVarios, plazoMs);
 }
 
 /* ------------------------------------------------------------------ */

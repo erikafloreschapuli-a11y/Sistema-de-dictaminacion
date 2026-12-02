@@ -178,6 +178,10 @@
           <label class="campo">Nombre
             <input type="text" id="proceso-nombre" maxlength="80" placeholder="Titulación TSU 2027" required>
           </label>
+          <label class="campo">Año
+            <input type="number" id="proceso-anio" min="2020" max="2100" step="1" placeholder="Año de la apertura">
+            <span class="ayuda-campo">Agrupa sus carpetas en Drive: Año › Trámite › Carrera › Matrícula.</span>
+          </label>
           <label class="campo">Abre el
             <input type="date" id="proceso-apertura">
           </label>
@@ -713,7 +717,7 @@
           return '<li>' + escapeHtml(requisito.tipo_documento) + '</li>';
         }).join('');
         return '<tr>' +
-          '<td><strong>' + escapeHtml(proceso.nombre) + '</strong></td>' +
+          '<td><strong>' + escapeHtml(proceso.nombre) + '</strong><br><span class="texto-suave">Año ' + escapeHtml(String(proceso.anio)) + '</span></td>' +
           '<td>' + escapeHtml(describirFechasProceso(proceso)) + '</td>' +
           '<td><ul class="lista-requisitos">' + documentos + '</ul></td>' +
           '<td>' + proceso.alumnos + '</td>' +
@@ -748,6 +752,7 @@
       estadoPagina.procesoEditando = proceso ? proceso.id_proceso : '';
       document.getElementById('titulo-form-proceso').textContent = proceso ? 'Editar ' + proceso.nombre : 'Nuevo trámite';
       document.getElementById('proceso-nombre').value = proceso ? proceso.nombre : '';
+      document.getElementById('proceso-anio').value = proceso ? proceso.anio : '';
       document.getElementById('proceso-apertura').value = proceso ? proceso.fecha_apertura : '';
       document.getElementById('proceso-cierre').value = proceso ? proceso.fecha_cierre : '';
       const requisitos = proceso ? proceso.requisitos : [];
@@ -847,6 +852,7 @@
         const respuesta = await api('apiGuardarProceso', {
           idProceso: estadoPagina.procesoEditando,
           nombre: document.getElementById('proceso-nombre').value,
+          anio: document.getElementById('proceso-anio').value,
           fechaApertura: document.getElementById('proceso-apertura').value,
           fechaCierre: document.getElementById('proceso-cierre').value,
           requisitos: leerRequisitosFormulario()

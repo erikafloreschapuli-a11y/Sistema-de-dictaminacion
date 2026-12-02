@@ -187,8 +187,13 @@ function apiImportarEstudiantes(datos) {
 
     // Fuera del lock: crear carpetas en Drive es lento y no toca la hoja.
     resultado.carpetas = crearCarpetasConContinuacion(resultado.habilitados.map(function (fila) {
-      return { matricula: fila.matricula, carrera: fila.carrera, grupo: proceso.nombre };
+      return { matricula: fila.matricula, carrera: fila.carrera, grupo: proceso.nombre, anio: obtenerAnioCarpeta(proceso) };
     }), TIEMPO_CARPETAS_IMPORTACION_MS);
+    // Alumnos que ya tenian documentos aprobados: acceso directo en su
+    // carpeta nueva a lo que este tramite les reutiliza.
+    sincronizarAccesosDirectosDeVarios(resultado.habilitados.map(function (fila) {
+      return String(fila.matricula);
+    }), TIEMPO_ACCESOS_DIRECTOS_IMPORTACION_MS, { soloProceso: proceso.id_proceso });
     resultado.habilitados = resultado.habilitados.length;
     return resultado;
   });
