@@ -84,6 +84,13 @@
           </form>
 
           <p class="total-expedientes" id="total-expedientes"></p>
+          <div class="barra-seleccion" id="barra-seleccion" hidden>
+            <label class="casilla-todos"><input type="checkbox" id="seleccionar-todos"> <span id="texto-seleccion">Seleccionar todos</span></label>
+            <div class="barra-seleccion-accion">
+              <select id="asignar-varios-a" aria-label="Asignar los seleccionados a"></select>
+              <button type="button" class="boton boton-mini" id="boton-asignar-varios" disabled>Asignar</button>
+            </div>
+          </div>
           <div class="lista-expedientes" id="cuerpo-expedientes">
             <p class="cargando">Cargando expedientes...</p>
           </div>
@@ -120,6 +127,8 @@
       resumenAsignacion: { mios: 0, sinAsignar: 0 },
       puedeAsignar: false,
       personal: [],
+      // Matriculas marcadas para asignarlas juntas (solo Administrador).
+      seleccion: {},
       expedienteActual: null,
       matriculaActual: '',
       documentoSeleccionado: '',
@@ -133,6 +142,8 @@
     const ESTATUS_OBSERVADO = 'Observado';
     const ESTATUS_APROBADO = 'Aprobado';
     const ORIGEN_REUTILIZADO = 'reutilizado';
+    // Opcion del selector multiple que deja a los alumnos sin dictaminador.
+    const VALOR_QUITAR_ASIGNACION = '__sin-asignar__';
     const ANCHO_PANTALLA_APILADA = 900;
 
     const CLASE_PUNTO = {
@@ -159,6 +170,9 @@
       document.getElementById('filtro-estatus').addEventListener('change', function () { cargarExpedientes(); });
       document.getElementById('boton-limpiar-filtros').addEventListener('click', limpiarFiltros);
       document.getElementById('cuerpo-expedientes').addEventListener('click', manejarLista);
+      document.getElementById('cuerpo-expedientes').addEventListener('change', manejarCasillaAlumno);
+      document.getElementById('seleccionar-todos').addEventListener('change', seleccionarTodos);
+      document.getElementById('boton-asignar-varios').addEventListener('click', asignarSeleccionados);
       document.getElementById('detalle-expediente').addEventListener('click', manejarDetalle);
       document.querySelectorAll('.menu-boton[data-seccion]').forEach(function (boton) {
         boton.addEventListener('click', function () {
@@ -268,9 +282,13 @@
         estadoPagina.carreras = respuesta.carreras || [];
         estadoPagina.idProceso = respuesta.idProceso || '';
         estadoPagina.resumenAsignacion = { mios: respuesta.misAlumnos || 0, sinAsignar: respuesta.sinAsignar || 0 };
+        estadoPagina.puedeAsignar = Boolean(respuesta.puedeAsignar);
+        estadoPagina.personal = respuesta.personal || [];
+        conservarSeleccionVisible();
         renderOpcionesProceso(document.getElementById('filtro-proceso'), respuesta);
         renderCarreras();
         renderLista();
+        renderBarraSeleccion();
       } catch (error) {
         lista.innerHTML = '<p class="resultado-error">' + escapeHtml(error.message) + '</p>';
         mostrarAviso(error.message, 'error');
@@ -297,12 +315,12 @@
       document.getElementById('total-expedientes').textContent = estadoPagina.idProceso
         ? expedientes.length + ' expediente(s) · ' + resumen.mios + ' asignados a ti · ' + resumen.sinAsignar + ' sin asignar'
         : '';
-      if (!expedientes.length) {
-        lista.innerHTML = '<p class="vacio">No hay expedientes con los filtros seleccionados.</p>';
-        return;
-      }
       if (!estadoPagina.idProceso) {
         lista.innerHTML = '<p class="vacio">Todavía no hay trámites. El administrador los crea en su panel.</p>';
+        return;
+      }
+      if (!expedientes.length) {
+        lista.innerHTML = '<p class="vacio">No hay expedientes con los filtros seleccionados.</p>';
         return;
       }
       lista.innerHTML = expedientes.map(function (expediente) {
@@ -310,7 +328,12 @@
         const puntos = (expediente.documentos || []).map(function (documento) {
           return crearPunto(documento.estatus);
         }).join('');
-        return '<button type="button" class="expediente-item' + activo + '" data-matricula="' + escapeHtml(expediente.matricula) + '">' +
+        const casilla = estadoPagina.puedeAsignar
+          ? '<input type="checkbox" class="seleccion-alumno" aria-label="Seleccionar a ' + escapeHtml(expediente.nombre) + '" ' +
+            'data-matricula="' + escapeHtml(expediente.matricula) + '"' + (estadoPagina.seleccion[expediente.matricula] ? ' checked' : '') + '>'
+          : '';
+        return (casilla ? '<div class="expediente-fila">' + casilla : '') +
+          '<button type="button" class="expediente-item' + activo + '" data-matricula="' + escapeHtml(expediente.matricula) + '">' +
           '<span class="avatar">' + escapeHtml(obtenerIniciales(expediente.nombre)) + '</span>' +
           '<span>' +
             '<span class="expediente-nombre">' + escapeHtml(expediente.nombre || 'Sin nombre') + '</span>' +
@@ -319,8 +342,114 @@
           '</span>' +
           '<span class="expediente-lado">' + crearEtiquetaEstatus(expediente.estatus) +
             '<span class="puntos">' + puntos + '</span></span>' +
-          '</button>';
+          '</button>' + (casilla ? '</div>' : '');
       }).join('');
+    }
+
+    /* ---------------- Seleccion multiple para asignar (Administrador) ---------------- */
+
+    function obtenerMatriculasSeleccionadas() {
+      return Object.keys(estadoPagina.seleccion);
+    }
+
+    /**
+     * Al cambiar filtros solo se conservan los alumnos que siguen a la vista,
+     * para no asignar a alguien que el Administrador ya no esta viendo.
+     */
+    function conservarSeleccionVisible() {
+      const visibles = {};
+      (estadoPagina.expedientes || []).forEach(function (expediente) { visibles[expediente.matricula] = true; });
+      Object.keys(estadoPagina.seleccion).forEach(function (matricula) {
+        if (!visibles[matricula] || !estadoPagina.puedeAsignar) {
+          delete estadoPagina.seleccion[matricula];
+        }
+      });
+    }
+
+    function renderBarraSeleccion() {
+      const barra = document.getElementById('barra-seleccion');
+      const expedientes = estadoPagina.expedientes || [];
+      barra.hidden = !estadoPagina.puedeAsignar || !expedientes.length;
+      if (barra.hidden) {
+        return;
+      }
+      const cantidad = obtenerMatriculasSeleccionadas().length;
+      const casillaTodos = document.getElementById('seleccionar-todos');
+      casillaTodos.checked = cantidad > 0 && cantidad === expedientes.length;
+      casillaTodos.indeterminate = cantidad > 0 && cantidad < expedientes.length;
+      document.getElementById('texto-seleccion').textContent = cantidad
+        ? cantidad + ' seleccionado(s)'
+        : 'Seleccionar todos (' + expedientes.length + ')';
+      const select = document.getElementById('asignar-varios-a');
+      const elegido = select.value;
+      select.innerHTML = '<option value="" disabled' + (elegido ? '' : ' selected') + '>Asignar a…</option>' +
+        estadoPagina.personal.map(function (persona) {
+          return '<option value="' + escapeHtml(persona.correo) + '">' + escapeHtml(persona.nombre) + '</option>';
+        }).join('') +
+        '<option value="' + VALOR_QUITAR_ASIGNACION + '">Quitar asignación</option>';
+      if (elegido) {
+        select.value = elegido;
+      }
+      document.getElementById('boton-asignar-varios').disabled = !cantidad;
+    }
+
+    function manejarCasillaAlumno(evento) {
+      const casilla = evento.target;
+      if (!casilla.classList.contains('seleccion-alumno')) {
+        return;
+      }
+      if (casilla.checked) {
+        estadoPagina.seleccion[casilla.dataset.matricula] = true;
+      } else {
+        delete estadoPagina.seleccion[casilla.dataset.matricula];
+      }
+      renderBarraSeleccion();
+    }
+
+    function seleccionarTodos(evento) {
+      const marcar = evento.target.checked;
+      estadoPagina.seleccion = {};
+      if (marcar) {
+        (estadoPagina.expedientes || []).forEach(function (expediente) { estadoPagina.seleccion[expediente.matricula] = true; });
+      }
+      renderLista();
+      renderBarraSeleccion();
+    }
+
+    async function asignarSeleccionados() {
+      const select = document.getElementById('asignar-varios-a');
+      const matriculas = obtenerMatriculasSeleccionadas();
+      if (!select.value) {
+        mostrarAviso('Elige a quién asignar los alumnos seleccionados.', 'error');
+        select.focus();
+        return;
+      }
+      const quitar = select.value === VALOR_QUITAR_ASIGNACION;
+      const destino = quitar ? 'quitarles la asignación' : 'asignarlos a ' + select.options[select.selectedIndex].text;
+      if (!confirm('Vas a ' + destino + ' (' + matriculas.length + ' alumno(s)). ¿Continuar?')) {
+        return;
+      }
+      const boton = document.getElementById('boton-asignar-varios');
+      marcarCargando(boton, true);
+      try {
+        const respuesta = await api('apiAsignarDictaminadorVarios', {
+          idProceso: estadoPagina.idProceso,
+          matriculas: matriculas,
+          correoDictaminador: quitar ? '' : select.value
+        });
+        estadoPagina.seleccion = {};
+        estadoPagina.historialPorMatricula = {};
+        mostrarAviso(respuesta.mensaje, 'ok');
+        await cargarExpedientes(false);
+        if (estadoPagina.matriculaActual) {
+          await abrirExpediente(estadoPagina.matriculaActual);
+        }
+      } catch (error) {
+        mostrarAviso(error.message, 'error');
+      } finally {
+        marcarCargando(boton, false);
+        renderBarraSeleccion();
+      }
     }
 
     function obtenerCorreoActual() {

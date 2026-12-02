@@ -227,6 +227,8 @@ const FILTROS_ASIGNACION = {
   SIN_ASIGNAR: 'sin-asignar'
 };
 const ORDEN_ASIGNACION = { PROPIO: 0, SIN_ASIGNAR: 1, OTRO: 2 };
+// Maximo de alumnos que se asignan de una vez con la seleccion multiple.
+const MAXIMO_ASIGNACION_MULTIPLE = 500;
 const ESTATUS_HISTORIAL_RECORDATORIO = 'Recordatorio enviado';
 
 // Prefijos de los identificadores unicos (seccion 6).

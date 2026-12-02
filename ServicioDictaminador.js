@@ -41,6 +41,9 @@ function apiObtenerExpedientesDictaminador(datos) {
       expedientes: filtrados,
       carreras: obtenerCarrerasRegistradas(expedientes),
       misAlumnos: expedientes.filter(function (expediente) { return expediente.dictaminador_asignado === usuario.correo; }).length,
+      // Solo el Administrador ve la seleccion multiple para asignar.
+      puedeAsignar: usuario.rol === ROLES.ADMINISTRADOR,
+      personal: usuario.rol === ROLES.ADMINISTRADOR ? leerPersonalAsignable() : [],
       sinAsignar: expedientes.filter(function (expediente) { return !expediente.dictaminador_asignado; }).length
     }, opciones);
   });

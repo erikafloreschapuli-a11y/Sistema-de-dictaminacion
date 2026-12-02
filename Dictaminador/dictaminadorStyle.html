@@ -45,6 +45,18 @@
 .asignacion-detalle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -4px 0 12px; font-size: 13px; }
 .asignacion-cambio { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .asignacion-cambio select { max-width: 220px; }
+/* Seleccion multiple para asignar (Administrador) */
+.barra-seleccion {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--borde); border-radius: var(--radio-chico);
+  background: var(--superficie); font-size: 13px;
+}
+.casilla-todos { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.barra-seleccion input[type="checkbox"], .expediente-fila input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--verde-700); flex: none; }
+.barra-seleccion-accion { display: flex; align-items: center; gap: 6px; }
+.barra-seleccion-accion select { max-width: 200px; }
+.expediente-fila { display: flex; align-items: center; gap: 8px; }
+.expediente-fila .expediente-item { flex: 1; min-width: 0; }
 .expediente-lado { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .puntos { display: flex; gap: 4px; }
 .punto { width: 9px; height: 9px; border-radius: 50%; background: var(--gris-300); }

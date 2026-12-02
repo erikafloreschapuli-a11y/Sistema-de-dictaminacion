@@ -180,6 +180,88 @@ function apiAsignarDictaminador(datos) {
 }
 
 /**
+ * Asigna (o quita, con correo vacio) el mismo dictaminador a varios alumnos
+ * elegidos de un tramite. Una sola escritura de la columna (RNF-04).
+ */
+function apiAsignarDictaminadorVarios(datos) {
+  return protegerApi(function () {
+    const usuario = asegurarRol([ROLES.ADMINISTRADOR]);
+    const asignado = validarDictaminadorAsignable(datos && datos.correoDictaminador, leerPersonalAsignable());
+    const matriculas = normalizarMatriculasRecibidas(datos && datos.matriculas);
+
+    const resultado = conBloqueoEscritura(function () {
+      const proceso = obtenerProceso(datos && datos.idProceso);
+      const pendientes = {};
+      matriculas.forEach(function (matricula) { pendientes[matricula] = true; });
+      let movidos = 0;
+      const valores = leerHoja(HOJAS.ALUMNOS_PROCESO).map(function (fila) {
+        const actual = normalizarCorreo(fila.dictaminador);
+        const clave = String(fila.matricula || '').trim().toLowerCase();
+        if (String(fila.id_proceso || '').trim() !== proceso.id_proceso || !pendientes[clave]) {
+          return actual;
+        }
+        delete pendientes[clave];
+        if (actual !== asignado) {
+          movidos++;
+        }
+        return asignado;
+      });
+      const noEncontradas = Object.keys(pendientes);
+      if (noEncontradas.length) {
+        throw crearError('VALIDACION', 'Estas matrículas no están habilitadas en ' + proceso.nombre + ': ' +
+          noEncontradas.slice(0, 10).join(', ') + (noEncontradas.length > 10 ? '…' : ''));
+      }
+      if (movidos) {
+        escribirColumna(HOJAS.ALUMNOS_PROCESO, 'dictaminador', valores);
+        registrarEnHistorial({
+          usuario: usuario.correo,
+          tipo_documento: TIPO_HISTORIAL_ASIGNACION,
+          estatus_anterior: 'Selección de ' + matriculas.length + ' alumno(s)',
+          estatus_nuevo: asignado || 'Sin asignar',
+          observacion: 'Asignación de ' + movidos + ' alumno(s) en ' + proceso.nombre + ': ' +
+            matriculas.slice(0, 20).join(', ') + (matriculas.length > 20 ? '…' : '')
+        });
+      }
+      return { movidos: movidos };
+    });
+
+    const nombres = leerNombresPersonal();
+    const destino = asignado ? (nombres[asignado] || asignado) : 'sin asignar';
+    return {
+      ok: true,
+      movidos: resultado.movidos,
+      mensaje: resultado.movidos
+        ? 'Se asignaron ' + resultado.movidos + ' alumno(s) a ' + destino + '.'
+        : 'Los alumnos elegidos ya estaban con ' + destino + '.'
+    };
+  });
+}
+
+/**
+ * Lista de matriculas del navegador: sin vacias ni repetidas y con tope (RNF-06).
+ */
+function normalizarMatriculasRecibidas(lista) {
+  if (!Array.isArray(lista) || !lista.length) {
+    throw crearError('VALIDACION', 'Selecciona al menos un alumno.');
+  }
+  const unicas = {};
+  lista.forEach(function (valor) {
+    const matricula = String(valor === undefined || valor === null ? '' : valor).trim().toLowerCase();
+    if (matricula) {
+      unicas[matricula] = true;
+    }
+  });
+  const matriculas = Object.keys(unicas);
+  if (!matriculas.length) {
+    throw crearError('VALIDACION', 'Selecciona al menos un alumno.');
+  }
+  if (matriculas.length > MAXIMO_ASIGNACION_MULTIPLE) {
+    throw crearError('VALIDACION', 'Selecciona como máximo ' + MAXIMO_ASIGNACION_MULTIPLE + ' alumnos a la vez.');
+  }
+  return matriculas;
+}
+
+/**
  * Pasa a otro dictaminador todos los alumnos de un tramite que tenia
  * asignados datos.desde (vacio = los sin asignar). Una sola escritura de
  * la columna para no agotar el tiempo con muchos alumnos (RNF-04).
